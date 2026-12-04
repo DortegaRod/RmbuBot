@@ -18,7 +18,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Dict, List, Optional, Tuple
+from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 import aiohttp
 
@@ -40,6 +40,8 @@ MIN_PART = 4              # Letras mínimas de un trozo de título («Juego: Tem
 
 OURS = "nuestras"
 MIX = "mezcla"
+GAMES = "videojuegos"
+SONG, GAME = "cancion", "juego"  # Qué se adivina en una ronda: una canción (título y artista) o un juego
 # Clave -> (nombre, de dónde sale en Deezer: una o varias fuentes ("chart", género) o ("playlist", id)).
 # Valores provisionales.
 Source = Tuple[str, int]
@@ -63,7 +65,7 @@ CATEGORIES: Dict[str, Tuple[str, List[Source]]] = {
     "00s": ("📀 Años 2000", [("playlist", 248297032)]),
     "10s": ("📱 Años 2010", [("playlist", 14917741483)]),
     "peliculas": ("🎬 Películas", [("playlist", 754776991), ("playlist", 1351825185)]),
-    "videojuegos": ("🎮 Videojuegos", [("playlist", 15869693181), ("playlist", 13900983361)]),
+    GAMES: ("🎮 Videojuegos", []),  # Sale de su propio catálogo (quiz_juegos.py): se adivina el juego
     "anime": ("🍥 Anime", [("playlist", 5206929684)]),
 }
 MIX_FROM = 4  # Categorías de Deezer, al azar, de las que sale una mezcla
@@ -82,6 +84,11 @@ class QuizTrack:
     deezer_id: Optional[int] = None
     song: Optional[Song] = None     # «Las nuestras»: la canción de YouTube que suena
     extra_titles: List[str] = field(default_factory=list)  # Otras formas del título que también valen
+    kind: str = SONG
+    piece: str = ""                 # Juegos: la pista que suena (el título es el juego)
+    half_titles: List[str] = field(default_factory=list)  # Respuestas que dan medio punto (la saga de un juego)
+    # Lo que hay que hacer antes de que suene (juegos: elegir la pista)
+    before_play: Optional[Callable[["QuizTrack"], Awaitable[bool]]] = None
 
     @property
     def audio_url(self) -> Optional[str]:
@@ -100,7 +107,7 @@ class QuizTrack:
 # ==========================================
 
 _BRACKETS = re.compile(r"[(\[{].*?[)\]}]")
-_NUMBERS = re.compile(r"\d+")
+_NUMBERS = re.compile(r"\b(\d+|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)\b")  # También romanos
 _FEAT = re.compile(r"\b(feat|ft|featuring|with|prod)\b.*$")
 _VIDEO_WORDS = re.compile(r"\b(official|oficial|video|videoclip|clip|lyrics?|letra|audio|visualizer|hd|4k|mv)\b",
                           re.IGNORECASE)
@@ -145,7 +152,10 @@ def title_start_ok(guess: str, track: QuizTrack) -> bool:
     """
     ¿Acierta el principio del título, por palabras enteras («persona» de «Persona 4»)? Da medio punto. El
     principio tiene que ser al menos la mitad del título, para que «final» no valga por «Final Fantasy VII».
+    En los juegos, también el nombre de la saga.
     """
+    if any(matches(guess, half) for half in track.half_titles):
+        return True
     for title in [track.title, *track.extra_titles]:
         words = normalize(title).split()
         letters = len("".join(words))
@@ -261,6 +271,9 @@ async def build_pool(category: str, guild_id: int, rounds: int) -> List[QuizTrac
     Las canciones de una partida, barajadas: unas cuantas más que rondas, por si alguna no carga.
     Lanza RuntimeError si la categoría no tiene bastantes.
     """
+    if category == GAMES:
+        import quiz_juegos  # Aquí y no arriba: quiz_juegos usa este módulo
+        return await quiz_juegos.build_pool(rounds)
     if category == OURS:
         pool = await _ours_pool(guild_id)
     else:
@@ -285,11 +298,19 @@ def pick(pool: List[QuizTrack], rounds: int) -> List[QuizTrack]:
 
 async def prepare(track: QuizTrack) -> bool:
     """Deja una canción lista para sonar (artistas, y en «Las nuestras», su audio y respuestas). False si no."""
+    if track.before_play is not None:
+        try:
+            if not await track.before_play(track):
+                return False
+        except Exception as e:
+            logger.info(f"🎯 Quiz: «{track.title}» no se pudo preparar ({e})")
+            return False
     async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
         if track.song is None:
-            await _add_contributors(session, track)
+            if track.kind == SONG:  # En los juegos, los artistas de Deezer suelen ser la discográfica
+                await _add_contributors(session, track)
             return bool(track.preview)
-        if track.artists:  # Ya se saben (canciones de Spotify que no están en Deezer)
+        if track.artists or track.kind == GAME:  # Ya se saben (Spotify que no está en Deezer, juegos)
             title, artists, cover = track.title, track.artists, track.cover
         else:
             title, artists, cover = await _answers_for(session, track.song.title)

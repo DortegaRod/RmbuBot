@@ -52,6 +52,14 @@ RANKING_PAGE_SIZE = 10
 SCOREBOARD_SIZE = 5      # Puestos del marcador que salen tras cada ronda
 COLOUR = discord.Colour.magenta()
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+# Cómo se llama cada cosa según lo que se adivina:
+# (título, artista, emoji del título, emoji del artista, medio punto, pregunta)
+WORDS = {
+    qc.SONG: ("título", "artista", "🎯", "🎤", "el principio del **título**",
+              "¿Qué canción suena? Escribe el título o el artista."),
+    qc.GAME: ("juego", "compositor", "🎮", "🎼", "medio **juego** (la saga)",
+              "¿De qué juego es? Escribe el juego o el compositor."),
+}
 PREVIEW_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 
 
@@ -184,10 +192,14 @@ def _ranked(standings: List[Tuple[int, float]]) -> List[str]:
 
 def start_card(game: Game) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
+    if game.category == qc.GAMES:
+        what = ("de qué juego es lo que suene, o su compositor: el primero que acierta cada cosa gana un punto "
+                "(la saga, «Final Fantasy» de «Final Fantasy VII», da medio)")
+    else:
+        what = ("el título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
+                "(el principio del título, «Persona» de «Persona 4», da medio)")
     card.text(f"## 🎯 Music quiz · {game.category_name}\n"
-              f"**{game.rounds} rondas** de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí el "
-              f"título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
-              f"(el principio del título, «Persona» de «Persona 4», da medio).")
+              f"**{game.rounds} rondas** de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí {what}.")
     card.note(f"Empieza en {START_DELAY:.0f} segundos · vale sin tildes y con alguna errata · "
               f"se para con {tarjetas.cmd('quiz-parar')}")
     return card
@@ -195,26 +207,30 @@ def start_card(game: Game) -> tarjetas.Card:
 
 def round_card(game: Game, current: Round) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
-    card.text(f"## 🎵 Ronda {current.number} de {game.rounds}\n¿Qué canción suena? Escribe el título o el artista.")
-    only_title = "" if current.track.artists else " · en esta solo vale el título"
-    card.note(f"{game.category_name} · {ROUND_SECONDS} s · 🎯 título +{TITLE_POINTS} · 🎤 artista "
-              f"+{ARTIST_POINTS}{only_title}")
+    title, artist, title_emoji, artist_emoji, _, question = WORDS[current.track.kind]
+    card.text(f"## 🎵 Ronda {current.number} de {game.rounds}\n{question}")
+    only_title = "" if current.track.artists else f" · en esta solo vale el {title}"
+    card.note(f"{game.category_name} · {ROUND_SECONDS} s · {title_emoji} {title} +{TITLE_POINTS} · {artist_emoji} "
+              f"{artist} +{ARTIST_POINTS}{only_title}")
     return card
 
 
 def reveal_card(game: Game, current: Round) -> tarjetas.Card:
     track = current.track
     card = tarjetas.Card(COLOUR)
+    title_word, artist_word, title_emoji, artist_emoji, _, _ = WORDS[track.kind]
     lines = [f"### Era «{escape_markdown(track.title)}»"]
+    if track.piece:
+        lines.append(f"🎵 {escape_markdown(track.piece)}")
     if track.artists:
-        lines.append(f"🎤 {escape_markdown(', '.join(track.artists))}")
+        lines.append(f"{artist_emoji} {escape_markdown(', '.join(track.artists))}")
     title = f"<@{current.title_by}>" if current.title_by else "nadie"
     if current.title_start_by:  # Alguien acertó el principio
         half = f"medio para <@{current.title_start_by}>"
         title = f"{title} ({half})" if current.title_by else half
-    lines.append(f"🎯 Título: {title}"
-                 + (f" · 🎤 Artista: {f'<@{current.artist_by}>' if current.artist_by else 'nadie'}"
-                    if track.artists else ""))
+    lines.append(f"{title_emoji} {title_word.capitalize()}: {title}"
+                 + (f" · {artist_emoji} {artist_word.capitalize()}: "
+                    f"{f'<@{current.artist_by}>' if current.artist_by else 'nadie'}" if track.artists else ""))
     card.section("\n".join(lines), track.cover, track.title[:200])
     if game.scores:
         card.note("Marcador: " + "  ".join(_ranked(game.standings()[:SCOREBOARD_SIZE])))
@@ -360,20 +376,21 @@ class QuizCog(commands.Cog):
         if current is None or current.finished():
             return
         got = []
+        title_word, artist_word, _, _, half_word, _ = WORDS[current.track.kind]
         if current.title_by is None and qc.title_ok(message.content, current.track):
             current.title_by = message.author.id
             points = TITLE_POINTS - (TITLE_START_POINTS if current.title_start_by else 0)
             game.award(message.author.id, points)
-            got.append(("el **título**", points))
+            got.append((f"el **{title_word}**", points))
         elif (current.title_by is None and current.title_start_by is None
               and qc.title_start_ok(message.content, current.track)):
             current.title_start_by = message.author.id
             game.award(message.author.id, TITLE_START_POINTS)
-            got.append(("el principio del **título**", TITLE_START_POINTS))
+            got.append((half_word, TITLE_START_POINTS))
         if current.track.artists and current.artist_by is None and qc.artist_ok(message.content, current.track):
             current.artist_by = message.author.id
             game.award(message.author.id, ARTIST_POINTS)
-            got.append(("el **artista**", ARTIST_POINTS))
+            got.append((f"el **{artist_word}**", ARTIST_POINTS))
         if not got:
             return
         if current.finished():
