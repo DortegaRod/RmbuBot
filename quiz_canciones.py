@@ -34,31 +34,35 @@ OURS_POOL = 60             # De las que más han sonado en el servidor, cuántas
 SIMILARITY = 0.82          # Parecido mínimo para dar por buena una respuesta con erratas
 OURS_START = 0.35          # En «Las nuestras», el fragmento empieza a este punto de la canción (0-1)
 OURS_START_DEFAULT = 45.0  # ... o a estos segundos, si no se sabe cuánto dura
+MIN_PART = 4               # Letras mínimas de un trozo de título («Juego: Tema») para que valga solo
 
 OURS = "nuestras"
 MIX = "mezcla"
-# Clave -> (nombre, de dónde sale en Deezer: ("chart", género) o ("playlist", id)). Valores provisionales.
-CATEGORIES: Dict[str, Tuple[str, Optional[Tuple[str, int]]]] = {
-    MIX: ("🎲 Mezcla", None),
-    OURS: ("🎧 Las nuestras", None),
-    "espana": ("🇪🇸 Top España", ("playlist", 1116190041)),
-    "pop": ("🎤 Pop", ("chart", 132)),
-    "rap": ("🎙️ Rap / Hip Hop", ("chart", 116)),
-    "reggaeton": ("🔥 Reggaeton", ("chart", 122)),
-    "reggaeton-clasico": ("📼 Reggaeton clásico", ("playlist", 789123393)),
-    "latino": ("💃 Latino", ("chart", 197)),
-    "rock": ("🎸 Rock", ("chart", 152)),
-    "rock-espanol": ("🤘 Rock en español", ("playlist", 1711617923)),
-    "metal": ("⚙️ Metal", ("chart", 464)),
-    "electro": ("⚡ Electrónica", ("chart", 106)),
-    "pop-espanol-00": ("🎶 Pop en español (2000s)", ("playlist", 810078523)),
-    "70s": ("🕺 Años 70", ("playlist", 1470022445)),
-    "80s": ("📻 Años 80", ("playlist", 867825522)),
-    "90s": ("💿 Años 90", ("playlist", 878989033)),
-    "00s": ("📀 Años 2000", ("playlist", 248297032)),
-    "10s": ("📱 Años 2010", ("playlist", 14917741483)),
-    "bandas-sonoras": ("🎬 Películas y juegos", ("chart", 173)),
-    "anime": ("🍥 Anime", ("playlist", 5206929684)),
+# Clave -> (nombre, de dónde sale en Deezer: una o varias fuentes ("chart", género) o ("playlist", id)).
+# Valores provisionales.
+Source = Tuple[str, int]
+CATEGORIES: Dict[str, Tuple[str, List[Source]]] = {
+    MIX: ("🎲 Mezcla", []),
+    OURS: ("🎧 Las nuestras", []),
+    "espana": ("🇪🇸 Top España", [("playlist", 1116190041)]),
+    "pop": ("🎤 Pop", [("chart", 132)]),
+    "rap": ("🎙️ Rap / Hip Hop", [("chart", 116)]),
+    "reggaeton": ("🔥 Reggaeton", [("chart", 122)]),
+    "reggaeton-clasico": ("📼 Reggaeton clásico", [("playlist", 789123393)]),
+    "latino": ("💃 Latino", [("chart", 197)]),
+    "rock": ("🎸 Rock", [("chart", 152)]),
+    "rock-espanol": ("🤘 Rock en español", [("playlist", 1711617923)]),
+    "metal": ("⚙️ Metal", [("chart", 464)]),
+    "electro": ("⚡ Electrónica", [("chart", 106)]),
+    "pop-espanol-00": ("🎶 Pop en español (2000s)", [("playlist", 810078523)]),
+    "70s": ("🕺 Años 70", [("playlist", 1470022445)]),
+    "80s": ("📻 Años 80", [("playlist", 867825522)]),
+    "90s": ("💿 Años 90", [("playlist", 878989033)]),
+    "00s": ("📀 Años 2000", [("playlist", 248297032)]),
+    "10s": ("📱 Años 2010", [("playlist", 14917741483)]),
+    "peliculas": ("🎬 Películas", [("playlist", 754776991), ("playlist", 1351825185)]),
+    "videojuegos": ("🎮 Videojuegos", [("playlist", 4380597982), ("playlist", 1050403591)]),
+    "anime": ("🍥 Anime", [("playlist", 5206929684)]),
 }
 MIX_FROM = 4  # Categorías de Deezer, al azar, de las que sale una mezcla
 
@@ -151,13 +155,17 @@ def _track_from(item: dict) -> Optional[QuizTrack]:
         return None
     album = item.get("album") or {}
     title = item.get("title_short") or item.get("title") or ""
+    extra = [item["title"]] if item.get("title") and item["title"] != title else []
+    # En bandas sonoras («Fallout 3: Theme», «Skyrim - Dragonborn»), vale también solo el juego o la película
+    first = re.split(r":| - ", title)[0].strip()
+    if first != title and len(normalize(first)) >= MIN_PART:
+        extra.append(first)
     return QuizTrack(title=title, artists=[(item.get("artist") or {}).get("name", "")],
                      link=item.get("link", ""), cover=album.get("cover_medium") or "",
-                     preview=item["preview"], deezer_id=item.get("id"),
-                     extra_titles=[item["title"]] if item.get("title") and item["title"] != title else [])
+                     preview=item["preview"], deezer_id=item.get("id"), extra_titles=list(dict.fromkeys(extra)))
 
 
-async def _deezer_pool(session: aiohttp.ClientSession, source: Tuple[str, int]) -> List[QuizTrack]:
+async def _deezer_pool(session: aiohttp.ClientSession, source: Source) -> List[QuizTrack]:
     kind, number = source
     data = await _get(session, f"{kind}/{number}/tracks", limit=POOL_SIZE)
     return [track for track in map(_track_from, data.get("data") or []) if track]
@@ -227,9 +235,9 @@ async def build_pool(category: str, guild_id: int, rounds: int) -> List[QuizTrac
     if category == OURS:
         pool = await _ours_pool(guild_id)
     else:
-        sources = ([CATEGORIES[key][1] for key in random.sample(
-            [key for key, (_, source) in CATEGORIES.items() if source], MIX_FROM)]
-                   if category == MIX else [CATEGORIES[category][1]])
+        keys = (random.sample([key for key, (_, sources) in CATEGORIES.items() if sources], MIX_FROM)
+                if category == MIX else [category])
+        sources = [source for key in keys for source in CATEGORIES[key][1]]
         async with aiohttp.ClientSession(timeout=TIMEOUT) as session:
             results = await asyncio.gather(*(_deezer_pool(session, source) for source in sources),
                                            return_exceptions=True)
