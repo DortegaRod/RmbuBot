@@ -356,6 +356,7 @@ GAMES: Tuple[Game, ...] = (
     D("Risk of Rain 2", "Risk of Rain", 162784882, "Chris Christodoulou"),
     D("Dicey Dungeons", "Dicey Dungeons", 348968047, "Chipzel"),
     D("ULTRAKILL", "ULTRAKILL", 451552655, "Heaven Pierce Her"),
+    D("Pizza Tower", "Pizza Tower", 435473127, "Mr. Sauceman"),
     D("Bloons TD 6", "Bloons", 65825612, "Tim Haywood", aliases=("Bloons Tower Defense 6", "BTD6", "Bloons TD")),
     D("ARC Raiders", "ARC Raiders", 846752802, "Patrik Andrén"),
     D("Blue Prince", "Blue Prince", 742728671, "Trigg & Gusset"),
