@@ -36,6 +36,7 @@ OURS_START = 0.35          # En «Las nuestras», el fragmento empieza a este pu
 OURS_START_DEFAULT = 45.0  # ... o a estos segundos, si no se sabe cuánto dura
 MIN_START = 4              # Letras mínimas del principio de un título para medio punto («Persona» de «Persona 4»)
 START_SHARE = 0.5          # ... y qué parte del título tiene que ser, como poco
+PART_SHARE = 0.4           # Juegos: qué parte del nombre de la pista basta escribir («green hill zone»)
 MIN_PART = 4              # Letras mínimas de un trozo de título («Juego: Tema») para que valga solo
 
 OURS = "nuestras"
@@ -87,6 +88,7 @@ class QuizTrack:
     kind: str = SONG
     piece: str = ""                 # Juegos: la pista que suena (el título es el juego)
     half_titles: List[str] = field(default_factory=list)  # Respuestas que dan medio punto (la saga de un juego)
+    credits: str = ""               # Juegos: los compositores (no son respuesta, se enseñan al revelar)
     # Lo que hay que hacer antes de que suene (juegos: elegir la pista)
     before_play: Optional[Callable[["QuizTrack"], Awaitable[bool]]] = None
 
@@ -167,8 +169,19 @@ def title_start_ok(guess: str, track: QuizTrack) -> bool:
     return False
 
 
+def part_ok(guess: str, answer: str) -> bool:
+    """
+    Un buen trozo seguido de una respuesta larga, por palabras enteras: «green hill zone» de
+    «Sth1 Green Hill Zone Mega Drive». Para los nombres de pista de los juegos, que suelen llevar coletillas.
+    """
+    g, a = normalize(guess), normalize(answer)
+    return (len(g.replace(" ", "")) >= MIN_START and f" {g} " in f" {a} "
+            and len(g.replace(" ", "")) >= len(a.replace(" ", "")) * PART_SHARE)
+
+
 def artist_ok(guess: str, track: QuizTrack) -> bool:
-    return any(matches(guess, artist) for artist in track.artists)
+    """El segundo punto: el artista de una canción, o el nombre de la pista de un juego."""
+    return any(matches(guess, answer) or (track.kind == GAME and part_ok(guess, answer)) for answer in track.artists)
 
 
 # ==========================================

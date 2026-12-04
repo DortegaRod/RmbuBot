@@ -57,8 +57,8 @@ MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 WORDS = {
     qc.SONG: ("título", "artista", "🎯", "🎤", "el principio del **título**",
               "¿Qué canción suena? Escribe el título o el artista."),
-    qc.GAME: ("juego", "compositor", "🎮", "🎼", "medio **juego** (la saga)",
-              "¿De qué juego es? Escribe el juego o el compositor."),
+    qc.GAME: ("juego", "canción", "🎮", "🎵", "medio **juego** (la saga)",
+              "¿De qué juego es y cómo se llama la canción?"),
 }
 PREVIEW_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 
@@ -193,8 +193,8 @@ def _ranked(standings: List[Tuple[int, float]]) -> List[str]:
 def start_card(game: Game) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
     if game.category == qc.GAMES:
-        what = ("de qué juego es lo que suene, o su compositor: el primero que acierta cada cosa gana un punto "
-                "(la saga, «Final Fantasy» de «Final Fantasy VII», da medio)")
+        what = ("de qué juego es lo que suene y cómo se llama la canción: el primero que acierta cada cosa gana un "
+                "punto (la saga, «Zelda» de «Ocarina of Time», da medio, y el nombre entero, el otro medio)")
     else:
         what = ("el título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
                 "(el principio del título, «Persona» de «Persona 4», da medio)")
@@ -220,10 +220,10 @@ def reveal_card(game: Game, current: Round) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
     title_word, artist_word, title_emoji, artist_emoji, _, _ = WORDS[track.kind]
     lines = [f"### Era «{escape_markdown(track.title)}»"]
-    if track.piece:
-        lines.append(f"🎵 {escape_markdown(track.piece)}")
     if track.artists:
         lines.append(f"{artist_emoji} {escape_markdown(', '.join(track.artists))}")
+    if track.credits:
+        lines.append(f"🎼 {escape_markdown(track.credits)}")
     title = f"<@{current.title_by}>" if current.title_by else "nadie"
     if current.title_start_by:  # Alguien acertó el principio
         half = f"medio para <@{current.title_start_by}>"

@@ -5,12 +5,16 @@ Los juegos de la categoría «🎮 Videojuegos» del music quiz (quiz_juegos.py)
   un juego suyo: así ninguna compañía ni saga pesa más que otra por tener muchos juegos en la lista.
 - Lo que está en Deezer suena con su disco oficial (`deezer`: el id del disco). Lo que no está (Nintendo y
   clásicos de Capcom, Konami...) se busca en YouTube con el nombre de alguna de sus pistas (`youtube`).
-- `composers`: valen como artista. Si no se ponen, vale el artista de Deezer cuando es una persona.
-- `aliases`: otros nombres del juego que dan el punto entero; el nombre de la saga da medio.
+- `composers`: no son respuesta; se enseñan al revelar.
+- `aliases`: otros nombres del juego que dan el punto entero; el nombre de la saga da medio (salvo las de
+  UNNAMED_SERIES, que son agrupaciones nuestras y no el nombre de una saga).
 """
 
 from dataclasses import dataclass
-from typing import Tuple
+from typing import FrozenSet, Tuple
+
+# Agrupaciones que no son el nombre de una saga: escribirlas no da medio punto
+UNNAMED_SERIES: FrozenSet[str] = frozenset({"Souls", "Supergiant"})
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,32 @@ GAMES: Tuple[Game, ...] = (
     Y("Wii Sports", "Wii", ("Title Theme",), "Kazumi Totaka"),
     Y("Canal Tienda Wii", "Wii", ("Wii Shop Channel Theme",), "Kazumi Totaka", aliases=("Wii Shop Channel", "Wii Shop")),
     Y("Canal Mii", "Wii", ("Mii Channel Theme",), "Kazumi Totaka", aliases=("Mii Channel",)),
+    Y("Wii Party", "Wii", ("Main Theme", "Menu"), "Kazumi Totaka"),
+    Y("Kirby's Return to Dream Land", "Kirby", ("Cookie Country", "C-R-O-W-N-E-D", "The Lor Starcutter"),
+      "Jun Ishikawa", "Hirokazu Ando", aliases=("Kirby Return to Dream Land", "Return to Dream Land")),
+    Y("Kirby Air Riders", "Kirby", ("Main Theme", "City Trial"), aliases=("Air Riders",)),
+    Y("Rhythm Heaven Fever", "Rhythm Heaven", ("Karate Man", "Night Walk", "Air Rally", "Ringside"),
+      aliases=("Rhythm Heaven", "Rhythm Paradise")),
+    Y("Rhythm Heaven (DS)", "Rhythm Heaven", ("Built to Scale", "Moai Doo-Wop"), aliases=("Rhythm Heaven",)),
+    Y("EarthBound", "Mother", ("Onett", "Pollyanna", "Smiles and Tears", "Fourside", "Bein' Friends"),
+      "Keiichi Suzuki", "Hirokazu Tanaka", aliases=("Mother 2",)),
+    Y("Mother 3", "Mother", ("Love Theme", "Unfounded Revenge", "Natural Killer Cyborg"), "Shogo Sakai"),
+    Y("Splatoon", "Splatoon", ("Splattack!", "Seaskape", "Calamari Inkantation"), "Toru Minegishi"),
+    Y("Splatoon 2", "Splatoon", ("Ink Me Up", "Fly Octo Fly", "Now or Never!"), "Toru Minegishi"),
+    Y("Splatoon 3", "Splatoon", ("Anarchy Rainbow", "Spicy Calamari Inkantation"), "Toru Minegishi"),
+    Y("Paper Mario", "Paper Mario", ("Main Theme", "Toad Town"), "Yuka Tsujiyoko", aliases=("Paper Mario 64",)),
+    Y("Paper Mario: The Thousand-Year Door", "Paper Mario", ("Rogueport", "Battle Theme", "Main Theme"),
+      "Yoshito Hirano", "Yuka Tsujiyoko", aliases=("The Thousand-Year Door", "Thousand Year Door", "Paper Mario TTYD")),
+    Y("Xenoblade Chronicles", "Xenoblade", ("Gaur Plain", "Engage the Enemy", "Mechanical Rhythm",
+                                             "You Will Know Our Names"), "Yasunori Mitsuda", "ACE+", "Manami Kiyota",
+      "Yoko Shimomura", aliases=("Xenoblade", "Xenoblade 1", "Xenoblade Chronicles 1")),
+    Y("Xenoblade Chronicles 2", "Xenoblade", ("Gormott", "Counterattack", "Battle!!"), "Yasunori Mitsuda", "ACE",
+      "Kenji Hiramatsu", "Manami Kiyota", aliases=("Xenoblade 2",)),
+    Y("Xenoblade Chronicles 3", "Xenoblade", ("Moebius Battle", "Keves Battle", "Agnus Battle"), "Yasunori Mitsuda",
+      "ACE", "Kenji Hiramatsu", "Manami Kiyota", "Mariam Abounnasr", aliases=("Xenoblade 3",)),
+    Y("Super Paper Mario", "Paper Mario",("Flipside", "Lineland Road", "The Ultimate Show")),
+    Y("Paper Mario: The Origami King", "Paper Mario", ("Main Theme", "Toad Town"), aliases=("The Origami King",
+                                                                                         "Origami King")),
 
     # ---------- Clásicos que no están en Deezer (YouTube) ----------
     Y("Mega Man 2", "Mega Man", ("Dr. Wily Stage 1", "Title Theme", "Air Man Stage"), "Takashi Tateishi",
@@ -96,6 +126,34 @@ GAMES: Tuple[Game, ...] = (
     Y("GTA: San Andreas", "GTA", ("Theme",), "Michael Hunter", aliases=("Grand Theft Auto San Andreas", "San Andreas")),
     Y("GTA IV", "GTA", ("Soviet Connection",), "Michael Hunter", aliases=("Grand Theft Auto IV",)),
     Y("Gran Turismo", "Gran Turismo", ("Moon Over the Castle",), "Masahiro Andoh"),
+    Y("Phoenix Wright: Ace Attorney", "Ace Attorney", ("Objection! 2001", "Cornered", "Cross-Examination ~ Moderato 2001"),
+      "Masakazu Sugimori", aliases=("Phoenix Wright", "Ace Attorney", "Gyakuten Saiban")),
+    Y("Phoenix Wright: Ace Attorney - Justice for All", "Ace Attorney", ("Pursuit ~ Cornered", "Objection! 2002"),
+      "Naoto Tanaka", aliases=("Justice for All", "Ace Attorney 2", "Phoenix Wright 2")),
+    Y("Phoenix Wright: Ace Attorney - Trials and Tribulations", "Ace Attorney",
+      ("Godot ~ The Fragrance of Dark Coffee", "Pursuit ~ Cornered", "Objection! 2004"), "Noriyuki Iwadare",
+      aliases=("Trials and Tribulations", "Ace Attorney 3", "Phoenix Wright 3")),
+    Y("Apollo Justice: Ace Attorney", "Ace Attorney", ("Objection! 2007", "Pursuit ~ Overtaken"), "Toshihiko Horiyama",
+      aliases=("Apollo Justice", "Ace Attorney 4")),
+    Y("Ace Attorney Investigations: Miles Edgeworth", "Ace Attorney",
+      ("Miles Edgeworth ~ Objection! 2009", "Pursuit ~ Lying Coldly"), "Noriyuki Iwadare",
+      aliases=("Ace Attorney Investigations", "Miles Edgeworth", "Investigations")),
+    Y("Ace Attorney Investigations 2: Prosecutor's Gambit", "Ace Attorney",
+      ("Pursuit ~ Wanting to Find the Truth", "Miles Edgeworth ~ Great Revival"), "Yasuko Yamada",
+      aliases=("Ace Attorney Investigations 2", "Prosecutor's Gambit", "Investigations 2")),
+    Y("Yakuza 0", "Yakuza", ("Baka Mitai", "Pledge of Demon", "Friday Night"), aliases=("Like a Dragon 0",)),
+    Y("Hotline Miami", "Hotline Miami", ("Hydrogen", "Paris", "Crystals", "Miami", "Knock Knock")),
+    Y("Hotline Miami 2: Wrong Number", "Hotline Miami", ("Roller Mobster", "Dust", "Le Perv", "Divide"),
+      aliases=("Hotline Miami 2", "Wrong Number")),
+    Y("Geometry Dash", "Geometry Dash", ("Stereo Madness", "Back on Track", "Polargeist", "Dry Out", "Clutterfunk",
+                                          "Electrodynamix")),
+    Y("Spelunky 2", "Spelunky", ("Dwelling", "Jungle", "Volcana"), "Eirik Suhrke"),
+    Y("Rhythm Doctor", "Rhythm Doctor", ("Samurai Techno", "Battleworn Insomniac", "Know You")),
+    Y("Return of the Obra Dinn", "Return of the Obra Dinn", ("Main Theme",), "Lucas Pope", aliases=("Obra Dinn",)),
+    Y("Project Zomboid", "Project Zomboid", ("Main Theme",), aliases=("Zomboid",)),
+    Y("Castle Crashers", "Castle Crashers", ("Four Brave Champions", "Rage of the Champions")),
+    Y("SCP: Containment Breach", "SCP", ("Main Menu Theme", "Light Containment Zone"),
+      aliases=("SCP Containment Breach", "Containment Breach")),
 
     # ---------- Square Enix ----------
     D("Final Fantasy VI", "Final Fantasy", 417709657, "Nobuo Uematsu", aliases=("FF6", "FFVI")),
@@ -135,7 +193,6 @@ GAMES: Tuple[Game, ...] = (
     D("Monster Hunter World", "Monster Hunter", 561547462, aliases=("Monster Hunter World Iceborne",)),
     D("Monster Hunter Wilds", "Monster Hunter", 788902091),
     D("Devil May Cry 5", "Devil May Cry", 560710942, aliases=("DMC5", "DMC 5")),
-    D("Ace Attorney", "Ace Attorney", 679626471, aliases=("Phoenix Wright", "Gyakuten Saiban")),
     D("Okami", "Okami", 561547522, aliases=("Ōkami",)),
 
     # ---------- Bandai Namco, FromSoftware, Konami ----------
@@ -146,9 +203,6 @@ GAMES: Tuple[Game, ...] = (
     D("Katamari Damacy", "Katamari", 557072802),
     D("Ace Combat 04", "Ace Combat", 1007685741, "Keiki Kobayashi", aliases=("Ace Combat 4", "Shattered Skies")),
     D("Ace Combat 7", "Ace Combat", 532732122, "Keiki Kobayashi", aliases=("Skies Unknown",)),
-    D("Tales of Vesperia", "Tales of", 387007477, "Motoi Sakuraba"),
-    D("Tales of the Abyss", "Tales of", 386574527, "Motoi Sakuraba"),
-    D("Ridge Racer Type 4", "Ridge Racer", 919937851, aliases=("R4",)),
     D("Dark Souls", "Souls", 664124241, "Motoi Sakuraba"),
     D("Dark Souls III", "Souls", 664141631, "Motoi Sakuraba", "Yuka Kitamura"),
     D("Elden Ring", "Souls", 351595207),
@@ -188,7 +242,6 @@ GAMES: Tuple[Game, ...] = (
     D("Warcraft III", "Warcraft", 1065147041, aliases=("Warcraft 3", "The Frozen Throne")),
     D("Diablo IV", "Diablo", 746678981, aliases=("Diablo 4",)),
     D("Overwatch", "Overwatch", 747066971),
-    D("StarCraft II", "StarCraft", 747087851, aliases=("StarCraft 2",)),
 
     # ---------- Rockstar, Bethesda, CD Projekt, EA, Ubisoft ----------
     D("Red Dead Redemption", "Red Dead Redemption", 377012767, "Bill Elm", "Woody Jackson"),
@@ -238,4 +291,25 @@ GAMES: Tuple[Game, ...] = (
       aliases=("The Binding of Isaac", "Binding of Isaac")),
     D("Subnautica", "Subnautica", 56831252, "Simon Chylinski"),
     D("Angry Birds", "Angry Birds", 353373217),
+    D("Danganronpa: Trigger Happy Havoc", "Danganronpa", 56884252, "Masafumi Takada",
+      aliases=("Danganronpa", "Danganronpa 1")),
+    D("Danganronpa 2: Goodbye Despair", "Danganronpa", 56884272, "Masafumi Takada", aliases=("Danganronpa 2",)),
+    D("Danganronpa V3: Killing Harmony", "Danganronpa", 145100532, "Masafumi Takada",
+      aliases=("Danganronpa V3", "Danganronpa 3")),
+    D("Danganronpa Another Episode: Ultra Despair Girls", "Danganronpa", 145108102, "Masafumi Takada",
+      aliases=("Ultra Despair Girls", "Danganronpa Ultra Despair Girls")),
+    D("Mewgenics", "Mewgenics", 916803731, "Ridiculon"),
+    D("Europa Universalis IV", "Europa Universalis", 96728932, "Andreas Waldetoft", aliases=("EU4", "Europa Universalis")),
+    D("Risk of Rain 2", "Risk of Rain", 162784882, "Chris Christodoulou"),
+    D("Dicey Dungeons", "Dicey Dungeons", 348968047, "Chipzel"),
+    D("ULTRAKILL", "ULTRAKILL", 451552655, "Heaven Pierce Her"),
+    D("Bloons TD 6", "Bloons", 65825612, "Tim Haywood", aliases=("Bloons Tower Defense 6", "BTD6", "Bloons TD")),
+    D("ARC Raiders", "ARC Raiders", 846752802, "Patrik Andrén"),
+    D("Blue Prince", "Blue Prince", 742728671, "Trigg & Gusset"),
+    D("Unrailed!", "Unrailed", 382585057, "Felix Barbarino"),
+    D("A Hat in Time", "A Hat in Time", 50352792, "Pascal Michael Stiefel", "Grant Kirkhope"),
+    D("Fall Guys", "Fall Guys", 164194352, "Jukio Kallio"),
+    D("Super Meat Boy", "Super Meat Boy", 1038347512, "Danny Baranowsky"),
+    D("Crypt of the NecroDancer", "Crypt of the NecroDancer", 1033853472, "Danny Baranowsky",
+      aliases=("NecroDancer",)),
 )

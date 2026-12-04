@@ -5,8 +5,9 @@ La categoría «🎮 Videojuegos» del music quiz: hay que adivinar de qué jueg
   probabilidad, y de cada una un juego al azar.
 - Si el juego tiene su disco en Deezer, suena una de sus pistas más escuchadas (su fragmento de 30 s). Si no,
   se busca en YouTube una de sus pistas conocidas, descartando versiones (piano, remix, «10 horas»...).
-- Respuestas: el nombre del juego (o uno de sus otros nombres, o la pista que suena) da el punto del título;
-  el de la saga, medio. El compositor da el del artista.
+- Respuestas: el nombre del juego (o uno de sus otros nombres) da el punto del juego; el de la saga, medio, y
+  quien complete el nombre se lleva el otro medio. El otro punto es el nombre de la pista que suena (si es largo,
+  vale un buen trozo seguido). El compositor no cuenta: solo se enseña al revelar.
 - La pista se elige justo antes de sonar (mientras suena la anterior), así la partida empieza enseguida.
 """
 
@@ -23,7 +24,7 @@ import yt_dlp
 import music
 import quiz_canciones as qc
 from music import Song
-from quiz_juegos_catalogo import GAMES, Game
+from quiz_juegos_catalogo import GAMES, UNNAMED_SERIES, Game
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +38,7 @@ COVER_URL = "https://cdn-images.dzcdn.net/images/cover/{}/250x250-000000-80-0-0.
 # Vídeos que no son la pista original
 NOT_ORIGINAL = re.compile(r"\b(remix|piano|orchestra\w*|cover|a ?cappella|lo-?fi|extended|hours?|horas?|reaction|"
                           r"guitar|rap|mashup|arrange\w*|8.?bit|remake|recreat\w*|fan.?made|loop|slowed|"
-                          r"nightcore|tutorial|vs\.?)\b", re.IGNORECASE)
-# Artistas de Deezer que no son una persona (no valen como compositor)
-LABELS = re.compile(r"music|sound|team|varios|various|\bv\.? ?a\b|game|soundtrack|records|entertainment|studio|"
-                    r"audio|production|project|series|aperture|valve|re-logic|capcom|sega|namco|square",
-                    re.IGNORECASE)
-# Nombres de pista que no dicen nada del juego (no valen como respuesta)
-GENERIC_PIECES = {"main theme", "main title", "theme", "title", "title theme", "title screen", "opening", "overture",
-                  "prologue", "credits", "ending", "battle", "boss", "intro", "menu", "menu 1"}
+                          r"nightcore|tutorial|remaster\w*|vs\.?)\b", re.IGNORECASE)
 # Palabras del nombre de un juego que no bastan para reconocerlo en el título de un vídeo
 WEAK_WORDS = {"the", "and", "del", "los", "las", "for", "super", "legend", "country", "channel", "canal", "dream",
               "land", "rojo", "azul", "oro", "plata", "rubi", "zafiro", "diamante", "perla", "bros"}
@@ -57,27 +51,15 @@ def with_numbers(name: str) -> str:
     return " ".join(ROMAN.get(word.lower(), word) for word in name.split())
 
 
-def _useful_piece(piece: str, game: Game) -> bool:
-    """¿El nombre de la pista sirve como respuesta? No si es genérico («Main Theme») o muy corto."""
-    text = qc.normalize(piece)
-    return len(text) >= 4 and text not in GENERIC_PIECES and text != qc.normalize(game.name)
-
-
-def _set_piece(track: qc.QuizTrack, game: Game, piece: str):
+def _set_piece(track: qc.QuizTrack, piece: str):
+    """La pista que va a sonar: su nombre es la segunda respuesta (va donde en las canciones va el artista)."""
     track.piece = piece
-    if _useful_piece(piece, game):
-        track.extra_titles.append(piece)
+    track.artists = [piece] if qc.normalize(piece) else []
 
 
 # ==========================================
 # DEEZER
 # ==========================================
-
-def _person(artist: str, game: Game) -> bool:
-    """¿El artista de Deezer es una persona (y no la discográfica, ni «Halo» en los discos de Halo)?"""
-    name = qc.normalize(artist)
-    return bool(name) and not LABELS.search(artist) and name not in qc.normalize(f"{game.name} {game.series}")
-
 
 async def _from_deezer(game: Game, track: qc.QuizTrack) -> bool:
     """Elige una de las pistas más escuchadas del disco del juego."""
@@ -90,12 +72,9 @@ async def _from_deezer(game: Game, track: qc.QuizTrack) -> bool:
         return False
     items.sort(key=lambda item: -(item.get("rank") or 0))
     item = random.choice(items[:TOP_TRACKS])
-    _set_piece(track, game, item.get("title_short") or item.get("title") or "")
+    _set_piece(track, item.get("title_short") or item.get("title") or "")
     track.preview, track.deezer_id, track.link = item["preview"], item.get("id"), item.get("link", "")
     track.cover = COVER_URL.format(item["md5_image"]) if item.get("md5_image") else ""
-    artist = (item.get("artist") or {}).get("name", "")
-    if _person(artist, game):
-        track.artists = list(dict.fromkeys([*track.artists, artist]))
     return True
 
 
@@ -122,8 +101,9 @@ def pick_video(songs: List[Song], game: Game) -> Optional[Song]:
     keywords = _keywords(game)
     for song in songs:
         title = qc.normalize(song.title)
-        if (not NOT_ORIGINAL.search(song.title) and (not song.duration or song.duration <= MAX_SECONDS)
-                and any(word in title.split() for word in keywords)):
+        other_game = "smash" in title.split() and game.series != "Smash Bros"  # Versiones de Smash de otros juegos
+        if (not NOT_ORIGINAL.search(song.title) and not other_game
+                and (not song.duration or song.duration <= MAX_SECONDS) and any(word in title.split() for word in keywords)):
             return song
     return None
 
@@ -139,7 +119,7 @@ async def _from_youtube(game: Game, track: qc.QuizTrack) -> bool:
     if found is None:
         logger.info(f"🎯 Quiz: no encontré «{game.name} - {piece}» en YouTube")
         return False
-    _set_piece(track, game, piece)
+    _set_piece(track, piece)
     track.song = Song(title=f"{game.name} - {piece}", webpage_url=found.webpage_url, thumbnail=found.thumbnail,
                       duration=found.duration)
     track.link, track.cover = found.webpage_url, found.thumbnail
@@ -154,10 +134,11 @@ def _track_for(game: Game) -> qc.QuizTrack:
     """La ronda de un juego, aún sin pista (se elige en `before_play`, justo antes de sonar)."""
     names = [*game.aliases, *(with_numbers(name) for name in (game.name, *game.aliases))]
     extra = [name for name in dict.fromkeys(names) if qc.normalize(name) != qc.normalize(game.name)]
-    series = [game.series] if qc.normalize(game.series) != qc.normalize(game.name) else []
+    series = ([game.series] if qc.normalize(game.series) != qc.normalize(game.name)
+              and game.series not in UNNAMED_SERIES else [])
     source = _from_deezer if game.deezer else _from_youtube
-    return qc.QuizTrack(title=game.name, artists=list(game.composers), link="", kind=qc.GAME, extra_titles=extra,
-                        half_titles=series, before_play=partial(source, game))
+    return qc.QuizTrack(title=game.name, artists=[], link="", kind=qc.GAME, extra_titles=extra, half_titles=series,
+                        credits=", ".join(game.composers), before_play=partial(source, game))
 
 
 def series_map() -> Dict[str, List[Game]]:
