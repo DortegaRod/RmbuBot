@@ -29,7 +29,7 @@ def _music() -> str:
         f"{cmd('volume')} — Volumen de 0 a 100\n"
         f"{cmd('stop')} — Para la música y saca al bot\n"
         f"{cmd('top-canciones')} — Las canciones que más han sonado (o las que más ha pedido alguien)\n"
-        f"{cmd('quiz')} — Music quiz: adivina por escrito las canciones que suenan, por categorías o de tu playlist\n"
+        f"{cmd('quiz')} — Music quiz: adivina por escrito las canciones que suenan, por categorías o de tu playlist (sin `rondas`, sin límite)\n"
         f"{cmd('quiz-parar')} · {cmd('quiz-ranking')} — Para el quiz · el ranking del quiz\n"
         "-# Cada canción sale en una tarjeta con botones para pausar, saltar, parar y poner bucle.\n"
         "-# De Spotify se buscan sus canciones en YouTube (de las playlists, las 100 primeras).\n"

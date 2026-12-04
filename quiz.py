@@ -2,10 +2,14 @@
 Music quiz: el bot pone fragmentos de canciones en el canal de voz y hay que adivinarlas escribiendo.
 
 - Se juega en el canal del quiz, que elige un admin con /setup-quiz (no es el de la música).
-- /quiz categoria playlist rondas: el bot entra en el canal de voz de quien lo empieza. En cada ronda suena un
-  fragmento de 30 s; el primero que escribe el título gana un punto, y el primero que escribe el artista,
-  otro (vale con una errata pequeña, sin tildes, y dentro de una frase). La ronda acaba al acertarse las
-  dos cosas o al acabarse el tiempo, y se enseña la respuesta.
+- /quiz categoria playlist rondas duracion: el bot entra en el canal de voz de quien lo empieza. En cada ronda
+  suena un fragmento (30 s, o lo que diga `duracion`); el primero que escribe el título gana un punto, y el
+  primero que escribe el artista, otro (vale con una errata pequeña, sin tildes, y dentro de una frase). La
+  ronda acaba al acertarse las dos cosas, al acabarse el tiempo o al saltarla, y se enseña la respuesta.
+- Sin `rondas`, la partida no tiene límite: sigue hasta que se vacía el canal de voz, alguien la para o pasan
+  unas rondas sin que nadie escriba.
+- Cada ronda tiene un botón «Saltar»: se salta cuando lo pulsan todos los que han escrito en la partida y
+  siguen en el canal de voz (si aún no ha escrito nadie, basta con uno).
 - Al acabar sale el podio y los puntos se suman al ranking del quiz del servidor (/quiz-ranking), por
   persona (con sus cuentas vinculadas).
 - La voz del bot es una: no se puede empezar un quiz con música sonando, ni poner música durante un quiz.
@@ -39,7 +43,8 @@ from tarjetas import NO_MENTIONS
 logger = logging.getLogger(__name__)
 
 # Valores de ajuste (provisionales)
-ROUND_SECONDS = 30       # Lo que dura cada ronda (los fragmentos de Deezer duran 30 s)
+ROUND_SECONDS = 30       # Lo que dura cada ronda por defecto (los fragmentos de Deezer duran 30 s)
+MIN_SECONDS = 5          # Lo mínimo que se puede pedir con `duracion`
 REVEAL_SECONDS = 6.0     # Pausa tras enseñar la respuesta, antes de la ronda siguiente
 START_DELAY = 5.0        # Segundos entre el anuncio y la primera ronda
 DEFAULT_ROUNDS = 10
@@ -134,6 +139,9 @@ class Round:
     title_start_by: Optional[int] = None  # Quien acertó solo el principio del título (medio punto)
     artist_by: Optional[int] = None
     done: asyncio.Event = field(default_factory=asyncio.Event)
+    skip_votes: Set[int] = field(default_factory=set)  # Quienes pulsaron «Saltar»
+    skipped: bool = False
+    message: Optional[discord.Message] = None  # El mensaje de la ronda (para quitarle el botón al acabar)
 
     def finished(self) -> bool:
         return self.title_by is not None and (self.artist_by is not None or not self.track.artists)
@@ -159,6 +167,22 @@ class Game:
     refill: Optional[Callable[[], Awaitable[List[qc.QuizTrack]]]] = None
     played: Set[str] = field(default_factory=set)  # Las que ya sonaron (para no repetirlas al rellenar)
     last_activity: int = 0  # Última ronda en la que alguien escribió en el canal del quiz
+    seconds: float = field(default_factory=lambda: ROUND_SECONDS)  # Lo que suena cada ronda
+    players: Set[int] = field(default_factory=set)  # Quienes han escrito en alguna ronda
+
+    def skip_needed(self) -> Set[int]:
+        """Quienes tienen que pulsar «Saltar»: los que han escrito en la partida y siguen en el canal de voz."""
+        listening = {member.id for member in game_listeners(self)}
+        return self.players & listening
+
+    def add_skip_vote(self, user_id: int) -> bool:
+        """Cuenta el voto de saltar la ronda en curso. True si con él ya se salta."""
+        current = self.current
+        current.skip_votes.add(user_id)
+        if self.skip_needed() <= current.skip_votes:
+            current.skipped = True
+            current.done.set()
+        return current.skipped
 
     @property
     def category_name(self) -> str:
@@ -216,6 +240,11 @@ class Game:
         return sorted(self.scores.items(), key=lambda item: -item[1])
 
 
+def game_listeners(game: Game) -> List[discord.Member]:
+    channel = game.voice.channel
+    return [member for member in (channel.members if channel else []) if not member.bot]
+
+
 def _key(track: qc.QuizTrack) -> str:
     return qc.normalize(track.title) + "|" + qc.normalize(" ".join(track.artists))
 
@@ -240,21 +269,58 @@ def start_card(game: Game) -> tarjetas.Card:
         what = ("el título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
                 "(el principio del título, «Persona» de «Persona 4», da medio)")
     card.text(f"## 🎯 Music quiz · {game.category_name}\n"
-              f"{rounds_text(game)} de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí {what}.")
-    card.note(f"Empieza en {START_DELAY:.0f} segundos · vale sin tildes y con alguna errata · "
-              f"se para con {tarjetas.cmd('quiz-parar')}")
+              f"{rounds_text(game)} de {game.seconds} s en {game.voice.channel.mention}. Escribe aquí {what}.")
+    card.note(f"Empieza en {START_DELAY:.0f} segundos · vale sin tildes y con alguna errata · una ronda se salta "
+              f"si pulsan «Saltar» todos los que están jugando · se para con {tarjetas.cmd('quiz-parar')}")
     return card
 
 
-def round_card(game: Game, current: Round) -> tarjetas.Card:
+def round_card(game: Game, current: Round, live: bool = True) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
     title, artist, title_emoji, artist_emoji, _, question = WORDS[current.track.kind]
     of = "" if game.unlimited else f" de {game.rounds}"
     card.text(f"## 🎵 Ronda {current.number}{of}\n{question}")
     only_title = "" if current.track.artists else f" · en esta solo vale el {title}"
-    card.note(f"{game.category_name} · {ROUND_SECONDS} s · {title_emoji} {title} +{TITLE_POINTS} · {artist_emoji} "
+    card.note(f"{game.category_name} · {game.seconds} s · {title_emoji} {title} +{TITLE_POINTS} · {artist_emoji} "
               f"{artist} +{ARTIST_POINTS}{only_title}")
+    if live:
+        needed = len(game.skip_needed() | current.skip_votes) or 1
+        card.buttons(SkipButton(game.guild.id, current.number, len(current.skip_votes), needed))
+    elif current.skipped:
+        card.note("⏭️ Saltada")
     return card
+
+
+class SkipButton(ui.DynamicItem[ui.Button], template=r"reimbou:quiz-saltar:(?P<guild>\d+):(?P<round>\d+)"):
+    """«Saltar» de una ronda, con cuántos lo han pulsado de cuántos hacen falta."""
+
+    def __init__(self, guild_id: int, number: int, votes: int = 0, needed: int = 1):
+        super().__init__(ui.Button(label=f"Saltar ({votes}/{needed})", emoji="⏭️",
+                                   style=discord.ButtonStyle.secondary,
+                                   custom_id=f"reimbou:quiz-saltar:{guild_id}:{number}"))
+        self.guild_id, self.number = guild_id, number
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: ui.Button, match):
+        return cls(int(match["guild"]), int(match["round"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        await tarjetas.run_safely(interaction, self._vote)
+
+    async def _vote(self, interaction: discord.Interaction):
+        cog = interaction.client.get_cog("QuizCog")
+        game = cog.games.get(self.guild_id) if cog else None
+        current = game.current if game else None
+        if current is None or current.number != self.number or current.done.is_set():
+            return await interaction.response.send_message("⏰ Esa ronda ya acabó.", ephemeral=True)
+        user = interaction.user
+        if user.id not in {member.id for member in game_listeners(game)} and user.id not in game.players:
+            return await interaction.response.send_message(
+                f"❌ Para saltar la ronda tienes que estar jugando en {game.voice.channel.mention}.", ephemeral=True)
+        if user.id in current.skip_votes:
+            return await interaction.response.send_message("Ya habías pulsado «Saltar».", ephemeral=True)
+        skipped = game.add_skip_vote(user.id)
+        await tarjetas.update(interaction, round_card(game, current, live=not skipped))
 
 
 def reveal_card(game: Game, current: Round) -> tarjetas.Card:
@@ -318,6 +384,7 @@ class QuizCog(commands.Cog):
 
     async def cog_load(self):
         init_db()
+        self.bot.add_dynamic_items(SkipButton)
         tarjetas.register_pages("quiz", self._render_ranking)
 
     async def cog_unload(self):
@@ -335,7 +402,7 @@ class QuizCog(commands.Cog):
             before = music._ffmpeg_options(track.song)["before_options"] + f" -ss {track.start:.0f}"
         else:
             before = PREVIEW_BEFORE
-        source = discord.FFmpegPCMAudio(track.audio_url, before_options=before, options=f"-vn -t {ROUND_SECONDS}")
+        source = discord.FFmpegPCMAudio(track.audio_url, before_options=before, options=f"-vn -t {game.seconds}")
         game.voice.play(discord.PCMVolumeTransformer(source, volume=DEFAULT_VOLUME))
 
     async def run(self, game: Game):
@@ -361,7 +428,7 @@ class QuizCog(commands.Cog):
                 current = Round(number, track)
                 if track.song is not None:
                     await music._wait_until_available(track.song)
-                await game.channel.send(view=round_card(game, current), allowed_mentions=NO_MENTIONS)
+                current.message = await game.channel.send(view=round_card(game, current), allowed_mentions=NO_MENTIONS)
                 game.current = current
                 try:
                     self._play(game, track)
@@ -371,12 +438,14 @@ class QuizCog(commands.Cog):
                     number -= 1
                     continue
                 try:
-                    await asyncio.wait_for(current.done.wait(), ROUND_SECONDS)
+                    await asyncio.wait_for(current.done.wait(), game.seconds)
                 except asyncio.TimeoutError:
                     pass
+                current.done.set()
                 game.current = None
                 if game.voice.is_playing():
                     game.voice.stop()
+                await self._close_round(game, current)
                 await game.channel.send(view=reveal_card(game, current), allowed_mentions=NO_MENTIONS)
                 if game.more_rounds(number) and not game.stopped:
                     await asyncio.sleep(REVEAL_SECONDS)
@@ -388,6 +457,15 @@ class QuizCog(commands.Cog):
             game.stopped = game.stopped or "Algo falló (está en el log del bot)."
         finally:
             await self._finish(game)
+
+    async def _close_round(self, game: Game, current: Round):
+        """Quita el botón «Saltar» del mensaje de la ronda que acaba."""
+        if current.message is None:
+            return
+        try:
+            await current.message.edit(view=round_card(game, current, live=False), allowed_mentions=NO_MENTIONS)
+        except discord.HTTPException:
+            pass
 
     async def _finish(self, game: Game):
         self.games.pop(game.guild.id, None)
@@ -421,6 +499,7 @@ class QuizCog(commands.Cog):
         if current is None or current.finished():
             return
         game.last_activity = current.number
+        game.players.add(message.author.id)
         got = []
         title_word, artist_word, _, _, half_word, _ = WORDS[current.track.kind]
         if current.title_by is None and qc.title_ok(message.content, current.track):
@@ -466,14 +545,15 @@ class QuizCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.describe(categoria="De dónde salen las canciones (por defecto, una mezcla)",
                            playlist="O un enlace a una playlist de Spotify, YouTube o Deezer (manda sobre la categoría)",
-                           rondas=f"Cuántas canciones (por defecto {DEFAULT_ROUNDS})",
-                           sin_limite="Rondas sin fin, hasta que se vacíe el canal de voz o alguien lo pare")
+                           rondas="Cuántas canciones (si no lo pones, sin límite: hasta que se vacíe el canal de voz "
+                                  "o alguien lo pare)",
+                           duracion=f"Segundos que suena cada canción (por defecto {ROUND_SECONDS})")
     @app_commands.choices(categoria=[app_commands.Choice(name=name, value=key)
                                      for key, (name, _) in qc.CATEGORIES.items()])
     async def quiz(self, interaction: discord.Interaction, categoria: Optional[app_commands.Choice[str]] = None,
                    playlist: Optional[str] = None,
-                   rondas: app_commands.Range[int, MIN_ROUNDS, MAX_ROUNDS] = DEFAULT_ROUNDS,
-                   sin_limite: bool = False):
+                   rondas: Optional[app_commands.Range[int, MIN_ROUNDS, MAX_ROUNDS]] = None,
+                   duracion: Optional[app_commands.Range[int, MIN_SECONDS, ROUND_SECONDS]] = None):
         guild = interaction.guild
         channel_id = await asyncio.to_thread(load_channel, guild.id)
         if channel_id is None:
@@ -503,9 +583,9 @@ class QuizCog(commands.Cog):
         await interaction.response.defer()
         try:
             if playlist:
-                playlist_name, pool = await quiz_playlists.build_pool(playlist, rondas)
+                playlist_name, pool = await quiz_playlists.build_pool(playlist, rondas or REFILL_ROUNDS)
             else:
-                pool = await qc.build_pool(category, guild.id, rondas)
+                pool = await qc.build_pool(category, guild.id, rondas or REFILL_ROUNDS)
             if len(pool) < MIN_TRACKS:
                 raise RuntimeError("esa playlist tiene muy pocas canciones" if playlist else
                                    "esa categoría no tiene bastantes canciones"
@@ -518,9 +598,9 @@ class QuizCog(commands.Cog):
             reason = str(e) if isinstance(e, RuntimeError) else "no pude conectarme al canal de voz"
             logger.warning(f"🎯 Quiz: no pude empezar ({e})")
             return await interaction.followup.send(f"❌ No pude empezar el quiz: {reason}.")
-        game = Game(guild, interaction.channel, voice, category, UNLIMITED if sin_limite else rondas,
-                    interaction.user.id, pool, playlist_name=playlist_name)
-        if sin_limite:
+        game = Game(guild, interaction.channel, voice, category, rondas or UNLIMITED,
+                    interaction.user.id, pool, playlist_name=playlist_name, seconds=duracion or ROUND_SECONDS)
+        if rondas is None:
             async def refill() -> List[qc.QuizTrack]:
                 if playlist:
                     return (await quiz_playlists.build_pool(playlist, REFILL_ROUNDS))[1]
