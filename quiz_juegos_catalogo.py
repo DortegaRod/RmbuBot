@@ -294,7 +294,7 @@ GAMES: Tuple[Game, ...] = (
     D("World of Warcraft", "Warcraft", 747092301, aliases=("WoW",)),
     D("Warcraft III", "Warcraft", 1065147041, aliases=("Warcraft 3", "The Frozen Throne")),
     D("Diablo IV", "Diablo", 746678981, aliases=("Diablo 4",)),
-    D("Overwatch", "Overwatch", 747066971),
+    D("Overwatch", "Overwatch", 747066971, "Derek Duke", aliases=("Overwatch 2",)),
 
     # ---------- Rockstar, Bethesda, CD Projekt, EA, Ubisoft ----------
     D("Red Dead Redemption", "Red Dead Redemption", 377012767, "Bill Elm", "Woody Jackson"),
@@ -357,6 +357,7 @@ GAMES: Tuple[Game, ...] = (
     D("Dicey Dungeons", "Dicey Dungeons", 348968047, "Chipzel"),
     D("ULTRAKILL", "ULTRAKILL", 451552655, "Heaven Pierce Her"),
     D("Pizza Tower", "Pizza Tower", 435473127, "Mr. Sauceman"),
+    Y("Deadlock", "Deadlock", ("Main Menu Theme", "Character Select")),
     D("Bloons TD 6", "Bloons", 65825612, "Tim Haywood", aliases=("Bloons Tower Defense 6", "BTD6", "Bloons TD")),
     D("ARC Raiders", "ARC Raiders", 846752802, "Patrik Andrén"),
     D("Blue Prince", "Blue Prince", 742728671, "Trigg & Gusset"),
