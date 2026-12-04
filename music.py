@@ -16,7 +16,7 @@ import subprocess
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Dict, List, Optional
+from typing import Awaitable, Callable, Dict, List, Optional, Set
 from urllib.parse import parse_qs, urlparse
 
 import discord
@@ -276,6 +276,8 @@ class MusicManager:
         self.on_track_start: Optional[Callable[[MusicPlayer, Song], Awaitable[None]]] = None
         self.on_track_error: Optional[Callable[[MusicPlayer, Optional[Song], str], Awaitable[None]]] = None
         self.on_player_end: Optional[Callable[[MusicPlayer], Awaitable[None]]] = None
+        # Servidores con un music quiz en marcha (quiz.py): la voz del bot es suya y no se puede poner música
+        self.quiz_guilds: Set[int] = set()
 
     def get_player(self, guild: discord.Guild) -> MusicPlayer:
         """Recupera o crea un reproductor asociado a un servidor específico."""

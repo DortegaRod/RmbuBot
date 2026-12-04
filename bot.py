@@ -34,6 +34,7 @@ from eventos_voz import EventosVozCog
 from clips import ClipsCog
 from canciones import CancionesCog
 from moderacion import ModeracionCog
+from quiz import QuizCog
 from tarjetas import NO_MENTIONS
 
 # --- INICIALIZACIÓN ---
@@ -85,6 +86,8 @@ class MusicBot(commands.Bot):
         await self.add_cog(CancionesCog(self))
         # Moderación: /moderacion, reglas por canal (por ahora, «solo vídeos»)
         await self.add_cog(ModeracionCog(self))
+        # Music quiz: /quiz, /quiz-parar, /quiz-ranking y /setup-quiz
+        await self.add_cog(QuizCog(self))
         await self.register_commands()
 
     async def register_commands(self):

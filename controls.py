@@ -131,6 +131,10 @@ async def deny_join(interaction: discord.Interaction) -> bool:
     """Comprobaciones previas de /play y /radio."""
     if await deny_wrong_channel(interaction):
         return True
+    if interaction.guild_id in music_manager.quiz_guilds:
+        await interaction.response.send_message(
+            "🎯 Hay un music quiz en marcha: la música tendrá que esperar a que acabe.", ephemeral=True)
+        return True
     if not interaction.user.voice or not interaction.user.voice.channel:
         await interaction.response.send_message("❌ Entra a un canal de voz primero.", ephemeral=True)
         return True
