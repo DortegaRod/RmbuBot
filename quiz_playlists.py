@@ -63,7 +63,7 @@ async def _deezer(link: str) -> List[qc.QuizTrack]:
         kind, number = match.group(1), int(match.group(2))
         try:
             if kind == "playlist":
-                return await qc._deezer_pool(session, ("playlist", number))
+                return await qc._deezer_pool(session, ("playlist", number), covers=True)
             album = await qc._get(session, f"album/{number}")  # Las canciones de un álbum no traen su carátula
         except RuntimeError as e:
             raise RuntimeError("no pude leer esa playlist de Deezer (¿es pública?)") from e

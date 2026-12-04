@@ -34,7 +34,9 @@ OURS_POOL = 60             # De las que más han sonado en el servidor, cuántas
 SIMILARITY = 0.82          # Parecido mínimo para dar por buena una respuesta con erratas
 OURS_START = 0.35          # En «Las nuestras», el fragmento empieza a este punto de la canción (0-1)
 OURS_START_DEFAULT = 45.0  # ... o a estos segundos, si no se sabe cuánto dura
-MIN_PART = 4               # Letras mínimas de un trozo de título («Juego: Tema») para que valga solo
+MIN_START = 4              # Letras mínimas del principio de un título para medio punto («Persona» de «Persona 4»)
+START_SHARE = 0.5          # ... y qué parte del título tiene que ser, como poco
+MIN_PART = 4              # Letras mínimas de un trozo de título («Juego: Tema») para que valga solo
 
 OURS = "nuestras"
 MIX = "mezcla"
@@ -61,10 +63,13 @@ CATEGORIES: Dict[str, Tuple[str, List[Source]]] = {
     "00s": ("📀 Años 2000", [("playlist", 248297032)]),
     "10s": ("📱 Años 2010", [("playlist", 14917741483)]),
     "peliculas": ("🎬 Películas", [("playlist", 754776991), ("playlist", 1351825185)]),
-    "videojuegos": ("🎮 Videojuegos", [("playlist", 4380597982), ("playlist", 1050403591)]),
+    "videojuegos": ("🎮 Videojuegos", [("playlist", 15869693181), ("playlist", 13900983361)]),
     "anime": ("🍥 Anime", [("playlist", 5206929684)]),
 }
 MIX_FROM = 4  # Categorías de Deezer, al azar, de las que sale una mezcla
+# En las categorías no suenan versiones: se miran el artista y el disco
+COVERS = re.compile(r"\b(covers?|tribute|karaoke|lullab(y|ies)|in the style of|8.?bit)\b|video games live|"
+                    r"greatest bits|andrew skeet|tina guo|arcade player|player piano|vg cover", re.IGNORECASE)
 
 
 @dataclass
@@ -95,6 +100,7 @@ class QuizTrack:
 # ==========================================
 
 _BRACKETS = re.compile(r"[(\[{].*?[)\]}]")
+_NUMBERS = re.compile(r"\d+")
 _FEAT = re.compile(r"\b(feat|ft|featuring|with|prod)\b.*$")
 _VIDEO_WORDS = re.compile(r"\b(official|oficial|video|videoclip|clip|lyrics?|letra|audio|visualizer|hd|4k|mv)\b",
                           re.IGNORECASE)
@@ -111,7 +117,8 @@ def normalize(text: str) -> str:
 
 
 def _similar(a: str, b: str) -> bool:
-    return SequenceMatcher(None, a, b).ratio() >= SIMILARITY
+    """Se parecen mucho, y los números son los mismos («persona 5» no es una errata de «persona 4»)."""
+    return _NUMBERS.findall(a) == _NUMBERS.findall(b) and SequenceMatcher(None, a, b).ratio() >= SIMILARITY
 
 
 def matches(guess: str, answer: str) -> bool:
@@ -132,6 +139,22 @@ def matches(guess: str, answer: str) -> bool:
 
 def title_ok(guess: str, track: QuizTrack) -> bool:
     return any(matches(guess, title) for title in [track.title, *track.extra_titles])
+
+
+def title_start_ok(guess: str, track: QuizTrack) -> bool:
+    """
+    ¿Acierta el principio del título, por palabras enteras («persona» de «Persona 4»)? Da medio punto. El
+    principio tiene que ser al menos la mitad del título, para que «final» no valga por «Final Fantasy VII».
+    """
+    for title in [track.title, *track.extra_titles]:
+        words = normalize(title).split()
+        letters = len("".join(words))
+        for size in range(1, len(words)):
+            start = " ".join(words[:size])
+            length = len(start.replace(" ", ""))
+            if length >= MIN_START and length >= letters * START_SHARE and matches(guess, start):
+                return True
+    return False
 
 
 def artist_ok(guess: str, track: QuizTrack) -> bool:
@@ -165,10 +188,16 @@ def _track_from(item: dict) -> Optional[QuizTrack]:
                      preview=item["preview"], deezer_id=item.get("id"), extra_titles=list(dict.fromkeys(extra)))
 
 
-async def _deezer_pool(session: aiohttp.ClientSession, source: Source) -> List[QuizTrack]:
+def is_cover(item: dict) -> bool:
+    return bool(COVERS.search(f"{(item.get('artist') or {}).get('name', '')} {(item.get('album') or {}).get('title', '')}"))
+
+
+async def _deezer_pool(session: aiohttp.ClientSession, source: Source, covers: bool = False) -> List[QuizTrack]:
+    """Las canciones de una fuente de Deezer; sin versiones, salvo con `covers` (playlists de la gente)."""
     kind, number = source
     data = await _get(session, f"{kind}/{number}/tracks", limit=POOL_SIZE)
-    return [track for track in map(_track_from, data.get("data") or []) if track]
+    items = [item for item in data.get("data") or [] if covers or not is_cover(item)]
+    return [track for track in map(_track_from, items) if track]
 
 
 async def _add_contributors(session: aiohttp.ClientSession, track: QuizTrack):

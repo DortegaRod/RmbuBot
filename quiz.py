@@ -46,6 +46,7 @@ DEFAULT_ROUNDS = 10
 MIN_ROUNDS, MAX_ROUNDS = 3, 20
 MIN_TRACKS = 3           # Canciones mínimas para poder jugar una categoría
 TITLE_POINTS = 1
+TITLE_START_POINTS = 0.5  # Por el principio del título («Persona» de «Persona 4»); el resto, a quien lo complete
 ARTIST_POINTS = 1
 RANKING_PAGE_SIZE = 10
 SCOREBOARD_SIZE = 5      # Puestos del marcador que salen tras cada ronda
@@ -86,7 +87,12 @@ def save_channel(guild_id: int, channel_id: Optional[int]):
                          (guild_id, channel_id))
 
 
-def save_results(guild_id: int, scores: Dict[int, int], winners: List[int]):
+def points_text(points: float) -> str:
+    """10 -> «10», 10.5 -> «10,5»."""
+    return f"{points:g}".replace(".", ",")
+
+
+def save_results(guild_id: int, scores: Dict[int, float], winners: List[int]):
     """Suma una partida: sus puntos a cada uno, y una victoria a los que acabaron primeros."""
     with db.get_db_connection() as conn:
         for user_id, points in scores.items():
@@ -114,6 +120,7 @@ class Round:
     number: int
     track: qc.QuizTrack
     title_by: Optional[int] = None
+    title_start_by: Optional[int] = None  # Quien acertó solo el principio del título (medio punto)
     artist_by: Optional[int] = None
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -130,7 +137,7 @@ class Game:
     rounds: int
     starter_id: int
     pool: List[qc.QuizTrack]
-    scores: Dict[int, int] = field(default_factory=dict)
+    scores: Dict[int, float] = field(default_factory=dict)
     current: Optional[Round] = None
     stopped: Optional[str] = None  # Por qué se paró antes de tiempo
     index: int = 0
@@ -164,22 +171,23 @@ class Game:
                 return track
         return None
 
-    def award(self, user_id: int, points: int):
+    def award(self, user_id: int, points: float):
         self.scores[user_id] = self.scores.get(user_id, 0) + points
 
-    def standings(self) -> List[Tuple[int, int]]:
+    def standings(self) -> List[Tuple[int, float]]:
         return sorted(self.scores.items(), key=lambda item: -item[1])
 
 
-def _ranked(standings: List[Tuple[int, int]]) -> List[str]:
-    return [f"{MEDALS.get(n, f'`{n}.`')} <@{user_id}> · **{points}**" for n, (user_id, points) in enumerate(standings, 1)]
+def _ranked(standings: List[Tuple[int, float]]) -> List[str]:
+    return [f"{MEDALS.get(n, f'`{n}.`')} <@{user_id}> · **{points_text(points)}**" for n, (user_id, points) in enumerate(standings, 1)]
 
 
 def start_card(game: Game) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
     card.text(f"## 🎯 Music quiz · {game.category_name}\n"
               f"**{game.rounds} rondas** de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí el "
-              f"título o el artista de lo que suene: el primero que acierta cada cosa gana un punto.")
+              f"título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
+              f"(el principio del título, «Persona» de «Persona 4», da medio).")
     card.note(f"Empieza en {START_DELAY:.0f} segundos · vale sin tildes y con alguna errata · "
               f"se para con {tarjetas.cmd('quiz-parar')}")
     return card
@@ -200,7 +208,11 @@ def reveal_card(game: Game, current: Round) -> tarjetas.Card:
     lines = [f"### Era «{escape_markdown(track.title)}»"]
     if track.artists:
         lines.append(f"🎤 {escape_markdown(', '.join(track.artists))}")
-    lines.append(f"🎯 Título: {f'<@{current.title_by}>' if current.title_by else 'nadie'}"
+    title = f"<@{current.title_by}>" if current.title_by else "nadie"
+    if current.title_start_by:  # Alguien acertó el principio
+        half = f"medio para <@{current.title_start_by}>"
+        title = f"{title} ({half})" if current.title_by else half
+    lines.append(f"🎯 Título: {title}"
                  + (f" · 🎤 Artista: {f'<@{current.artist_by}>' if current.artist_by else 'nadie'}"
                     if track.artists else ""))
     card.section("\n".join(lines), track.cover, track.title[:200])
@@ -227,7 +239,7 @@ def ranking_card(guild: discord.Guild, owner_id: int, page: Union[int, str]) -> 
     pages = max(1, -(-len(people) // RANKING_PAGE_SIZE))
     page = tarjetas.clamp_page(page, pages)
     start = (page - 1) * RANKING_PAGE_SIZE
-    lines = [f"{MEDALS.get(n, f'`{n}.`')} <@{user_id}> · **{points}** puntos · 🏆 {wins} · {games} partidas"
+    lines = [f"{MEDALS.get(n, f'`{n}.`')} <@{user_id}> · **{points_text(points)}** puntos · 🏆 {wins} · {games} partidas"
              for n, (user_id, points, wins, games) in enumerate(people[start:start + RANKING_PAGE_SIZE], start + 1)]
     card = tarjetas.Card(COLOUR)
     card.text("## 🎯 Ranking del quiz\n" + ("\n".join(lines) or "Aún no ha jugado nadie."))
@@ -326,7 +338,7 @@ class QuizCog(commands.Cog):
                 await game.voice.disconnect(force=True)
         except Exception as e:
             logger.warning(f"🎯 Quiz: error al salir del canal de voz: {e}")
-        scores: Dict[int, int] = {}
+        scores: Dict[int, float] = {}
         for user_id, points in game.scores.items():  # Por persona, con sus cuentas vinculadas
             person = cuentas.principal_of(game.guild.id, user_id)
             scores[person] = scores.get(person, 0) + points
@@ -350,8 +362,14 @@ class QuizCog(commands.Cog):
         got = []
         if current.title_by is None and qc.title_ok(message.content, current.track):
             current.title_by = message.author.id
-            game.award(message.author.id, TITLE_POINTS)
-            got.append(("el **título**", TITLE_POINTS))
+            points = TITLE_POINTS - (TITLE_START_POINTS if current.title_start_by else 0)
+            game.award(message.author.id, points)
+            got.append(("el **título**", points))
+        elif (current.title_by is None and current.title_start_by is None
+              and qc.title_start_ok(message.content, current.track)):
+            current.title_start_by = message.author.id
+            game.award(message.author.id, TITLE_START_POINTS)
+            got.append(("el principio del **título**", TITLE_START_POINTS))
         if current.track.artists and current.artist_by is None and qc.artist_ok(message.content, current.track):
             current.artist_by = message.author.id
             game.award(message.author.id, ARTIST_POINTS)
@@ -362,7 +380,7 @@ class QuizCog(commands.Cog):
             current.done.set()
         what = " y ".join(name for name, _ in got)
         try:
-            await message.reply(f"🎯 {message.author.mention} acierta {what} (+{sum(p for _, p in got)})",
+            await message.reply(f"🎯 {message.author.mention} acierta {what} (+{points_text(sum(p for _, p in got))})",
                                 allowed_mentions=NO_MENTIONS, mention_author=False)
         except discord.HTTPException:
             pass
