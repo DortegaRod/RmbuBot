@@ -19,7 +19,7 @@ Music quiz: el bot pone fragmentos de canciones en el canal de voz y hay que adi
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
 
 import discord
 from discord import app_commands, ui
@@ -44,6 +44,9 @@ REVEAL_SECONDS = 6.0     # Pausa tras enseñar la respuesta, antes de la ronda s
 START_DELAY = 5.0        # Segundos entre el anuncio y la primera ronda
 DEFAULT_ROUNDS = 10
 MIN_ROUNDS, MAX_ROUNDS = 3, 20
+UNLIMITED = 0            # «rounds» de una partida sin límite
+IDLE_ROUNDS = 5          # Sin límite: se para tras estas rondas seguidas sin que nadie escriba
+REFILL_ROUNDS = 10       # Sin límite: cuántas rondas más se piden cuando se acaba el montón
 MIN_TRACKS = 3           # Canciones mínimas para poder jugar una categoría
 TITLE_POINTS = 1
 TITLE_START_POINTS = 0.5  # Por el principio del título («Persona» de «Persona 4»); el resto, a quien lo complete
@@ -152,10 +155,36 @@ class Game:
     pending: Optional[Tuple[qc.QuizTrack, asyncio.Task]] = None
     task: Optional[asyncio.Task] = None
     playlist_name: Optional[str] = None  # Si se juega con una playlist pegada en /quiz
+    # Sin límite: de dónde salen más canciones cuando se acaba el montón
+    refill: Optional[Callable[[], Awaitable[List[qc.QuizTrack]]]] = None
+    played: Set[str] = field(default_factory=set)  # Las que ya sonaron (para no repetirlas al rellenar)
+    last_activity: int = 0  # Última ronda en la que alguien escribió en el canal del quiz
 
     @property
     def category_name(self) -> str:
         return self.playlist_name or qc.CATEGORIES[self.category][0]
+
+    @property
+    def unlimited(self) -> bool:
+        return self.rounds == UNLIMITED
+
+    def more_rounds(self, number: int) -> bool:
+        return self.unlimited or number < self.rounds
+
+    async def _refill(self) -> bool:
+        """Sin límite: añade al montón canciones que aún no han sonado (si ya sonaron todas, vuelven a valer)."""
+        try:
+            fresh = await self.refill()
+        except Exception as e:
+            logger.warning(f"🎯 Quiz: no pude pedir más canciones ({e})")
+            return False
+        unplayed = [track for track in fresh if _key(track) not in self.played]
+        if not unplayed:
+            self.played.clear()
+            unplayed = fresh
+        self.pool.extend(unplayed)
+        self.queue_next()
+        return self.pending is not None
 
     def queue_next(self):
         """Empieza a preparar la siguiente canción del montón (mientras suena la actual)."""
@@ -167,7 +196,7 @@ class Game:
 
     async def next_track(self) -> Optional[qc.QuizTrack]:
         """La siguiente canción lista para sonar; las que no cargan se saltan. None si no quedan."""
-        while self.pending is not None:
+        while self.pending is not None or (self.refill is not None and await self._refill()):
             track, task = self.pending
             try:
                 ready = await task
@@ -176,6 +205,7 @@ class Game:
                 ready = False
             self.queue_next()
             if ready:
+                self.played.add(_key(track))
                 return track
         return None
 
@@ -186,8 +216,19 @@ class Game:
         return sorted(self.scores.items(), key=lambda item: -item[1])
 
 
+def _key(track: qc.QuizTrack) -> str:
+    return qc.normalize(track.title) + "|" + qc.normalize(" ".join(track.artists))
+
+
 def _ranked(standings: List[Tuple[int, float]]) -> List[str]:
     return [f"{MEDALS.get(n, f'`{n}.`')} <@{user_id}> · **{points_text(points)}**" for n, (user_id, points) in enumerate(standings, 1)]
+
+
+def rounds_text(game: Game) -> str:
+    if game.unlimited:
+        return (f"**Rondas sin límite** (hasta que se vacíe el canal de voz, alguien lo pare o pasen "
+                f"{IDLE_ROUNDS} rondas sin que nadie escriba),")
+    return f"**{game.rounds} rondas**"
 
 
 def start_card(game: Game) -> tarjetas.Card:
@@ -199,7 +240,7 @@ def start_card(game: Game) -> tarjetas.Card:
         what = ("el título o el artista de lo que suene: el primero que acierta cada cosa gana un punto "
                 "(el principio del título, «Persona» de «Persona 4», da medio)")
     card.text(f"## 🎯 Music quiz · {game.category_name}\n"
-              f"**{game.rounds} rondas** de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí {what}.")
+              f"{rounds_text(game)} de {ROUND_SECONDS} s en {game.voice.channel.mention}. Escribe aquí {what}.")
     card.note(f"Empieza en {START_DELAY:.0f} segundos · vale sin tildes y con alguna errata · "
               f"se para con {tarjetas.cmd('quiz-parar')}")
     return card
@@ -208,7 +249,8 @@ def start_card(game: Game) -> tarjetas.Card:
 def round_card(game: Game, current: Round) -> tarjetas.Card:
     card = tarjetas.Card(COLOUR)
     title, artist, title_emoji, artist_emoji, _, question = WORDS[current.track.kind]
-    card.text(f"## 🎵 Ronda {current.number} de {game.rounds}\n{question}")
+    of = "" if game.unlimited else f" de {game.rounds}"
+    card.text(f"## 🎵 Ronda {current.number}{of}\n{question}")
     only_title = "" if current.track.artists else f" · en esta solo vale el {title}"
     card.note(f"{game.category_name} · {ROUND_SECONDS} s · {title_emoji} {title} +{TITLE_POINTS} · {artist_emoji} "
               f"{artist} +{ARTIST_POINTS}{only_title}")
@@ -301,7 +343,7 @@ class QuizCog(commands.Cog):
             game.queue_next()
             await asyncio.sleep(START_DELAY)
             number = 0
-            while number < game.rounds and not game.stopped:
+            while game.more_rounds(number) and not game.stopped:
                 track = await game.next_track()
                 if track is None:
                     game.stopped = game.stopped or "No quedaban más canciones que se pudieran poner."
@@ -311,6 +353,9 @@ class QuizCog(commands.Cog):
                     break
                 if not any(not member.bot for member in game.voice.channel.members):
                     game.stopped = "El canal de voz se quedó vacío."
+                    break
+                if game.unlimited and number - game.last_activity >= IDLE_ROUNDS:
+                    game.stopped = f"Nadie escribió en {IDLE_ROUNDS} rondas seguidas."
                     break
                 number += 1
                 current = Round(number, track)
@@ -333,7 +378,7 @@ class QuizCog(commands.Cog):
                 if game.voice.is_playing():
                     game.voice.stop()
                 await game.channel.send(view=reveal_card(game, current), allowed_mentions=NO_MENTIONS)
-                if number < game.rounds and not game.stopped:
+                if game.more_rounds(number) and not game.stopped:
                     await asyncio.sleep(REVEAL_SECONDS)
         except asyncio.CancelledError:
             game.stopped = game.stopped or "Se reinició el bot."
@@ -375,6 +420,7 @@ class QuizCog(commands.Cog):
         current = game.current
         if current is None or current.finished():
             return
+        game.last_activity = current.number
         got = []
         title_word, artist_word, _, _, half_word, _ = WORDS[current.track.kind]
         if current.title_by is None and qc.title_ok(message.content, current.track):
@@ -420,12 +466,14 @@ class QuizCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.describe(categoria="De dónde salen las canciones (por defecto, una mezcla)",
                            playlist="O un enlace a una playlist de Spotify, YouTube o Deezer (manda sobre la categoría)",
-                           rondas=f"Cuántas canciones (por defecto {DEFAULT_ROUNDS})")
+                           rondas=f"Cuántas canciones (por defecto {DEFAULT_ROUNDS})",
+                           sin_limite="Rondas sin fin, hasta que se vacíe el canal de voz o alguien lo pare")
     @app_commands.choices(categoria=[app_commands.Choice(name=name, value=key)
                                      for key, (name, _) in qc.CATEGORIES.items()])
     async def quiz(self, interaction: discord.Interaction, categoria: Optional[app_commands.Choice[str]] = None,
                    playlist: Optional[str] = None,
-                   rondas: app_commands.Range[int, MIN_ROUNDS, MAX_ROUNDS] = DEFAULT_ROUNDS):
+                   rondas: app_commands.Range[int, MIN_ROUNDS, MAX_ROUNDS] = DEFAULT_ROUNDS,
+                   sin_limite: bool = False):
         guild = interaction.guild
         channel_id = await asyncio.to_thread(load_channel, guild.id)
         if channel_id is None:
@@ -470,8 +518,14 @@ class QuizCog(commands.Cog):
             reason = str(e) if isinstance(e, RuntimeError) else "no pude conectarme al canal de voz"
             logger.warning(f"🎯 Quiz: no pude empezar ({e})")
             return await interaction.followup.send(f"❌ No pude empezar el quiz: {reason}.")
-        game = Game(guild, interaction.channel, voice, category, rondas, interaction.user.id, pool,
-                    playlist_name=playlist_name)
+        game = Game(guild, interaction.channel, voice, category, UNLIMITED if sin_limite else rondas,
+                    interaction.user.id, pool, playlist_name=playlist_name)
+        if sin_limite:
+            async def refill() -> List[qc.QuizTrack]:
+                if playlist:
+                    return (await quiz_playlists.build_pool(playlist, REFILL_ROUNDS))[1]
+                return await qc.build_pool(category, guild.id, REFILL_ROUNDS)
+            game.refill = refill
         self.games[guild.id] = game
         await interaction.followup.send(view=start_card(game), allowed_mentions=NO_MENTIONS)
         game.task = asyncio.create_task(self.run(game))
