@@ -2,7 +2,7 @@
 Music quiz: el bot pone fragmentos de canciones en el canal de voz y hay que adivinarlas escribiendo.
 
 - Se juega en el canal del quiz, que elige un admin con /setup-quiz (no es el de la música).
-- /quiz categoria rondas: el bot entra en el canal de voz de quien lo empieza. En cada ronda suena un
+- /quiz categoria playlist rondas: el bot entra en el canal de voz de quien lo empieza. En cada ronda suena un
   fragmento de 30 s; el primero que escribe el título gana un punto, y el primero que escribe el artista,
   otro (vale con una errata pequeña, sin tildes, y dentro de una frase). La ronda acaba al acertarse las
   dos cosas o al acabarse el tiempo, y se enseña la respuesta.
@@ -11,7 +11,9 @@ Music quiz: el bot pone fragmentos de canciones en el canal de voz y hay que adi
 - La voz del bot es una: no se puede empezar un quiz con música sonando, ni poner música durante un quiz.
 - /quiz-parar lo para quien lo empezó o un moderador (los puntos de lo jugado cuentan). También se para
   si el canal de voz se queda sin nadie o sacan al bot.
-- De dónde salen las canciones y cómo se comprueban las respuestas: quiz_canciones.py.
+- Sin categoría, una mezcla. Con un enlace a una playlist de Spotify, YouTube o Deezer, sus canciones.
+- De dónde salen las canciones y cómo se comprueban las respuestas: quiz_canciones.py (las de una
+  playlist, quiz_playlists.py).
 """
 
 import asyncio
@@ -28,6 +30,7 @@ import cuentas
 import db
 import music
 import quiz_canciones as qc
+import quiz_playlists
 import tarjetas
 from config import DEFAULT_VOLUME
 from music import music_manager
@@ -133,10 +136,11 @@ class Game:
     index: int = 0
     pending: Optional[Tuple[qc.QuizTrack, asyncio.Task]] = None
     task: Optional[asyncio.Task] = None
+    playlist_name: Optional[str] = None  # Si se juega con una playlist pegada en /quiz
 
     @property
     def category_name(self) -> str:
-        return qc.CATEGORIES[self.category][0]
+        return self.playlist_name or qc.CATEGORIES[self.category][0]
 
     def queue_next(self):
         """Empieza a preparar la siguiente canción del montón (mientras suena la actual)."""
@@ -379,10 +383,13 @@ class QuizCog(commands.Cog):
 
     @app_commands.command(name="quiz", description="Music quiz: adivina las canciones que suenan en el canal de voz")
     @app_commands.guild_only()
-    @app_commands.describe(categoria="De dónde salen las canciones", rondas=f"Cuántas canciones (por defecto {DEFAULT_ROUNDS})")
+    @app_commands.describe(categoria="De dónde salen las canciones (por defecto, una mezcla)",
+                           playlist="O un enlace a una playlist de Spotify, YouTube o Deezer (manda sobre la categoría)",
+                           rondas=f"Cuántas canciones (por defecto {DEFAULT_ROUNDS})")
     @app_commands.choices(categoria=[app_commands.Choice(name=name, value=key)
                                      for key, (name, _) in qc.CATEGORIES.items()])
-    async def quiz(self, interaction: discord.Interaction, categoria: app_commands.Choice[str],
+    async def quiz(self, interaction: discord.Interaction, categoria: Optional[app_commands.Choice[str]] = None,
+                   playlist: Optional[str] = None,
                    rondas: app_commands.Range[int, MIN_ROUNDS, MAX_ROUNDS] = DEFAULT_ROUNDS):
         guild = interaction.guild
         channel_id = await asyncio.to_thread(load_channel, guild.id)
@@ -407,13 +414,19 @@ class QuizCog(commands.Cog):
             return await interaction.response.send_message(
                 f"❌ No tengo permiso para conectarme y hablar en {voice_state.channel.mention}.", ephemeral=True)
 
+        category = categoria.value if categoria else qc.MIX
+        playlist_name = None
         music_manager.quiz_guilds.add(guild.id)  # Desde ya, nadie puede poner música
         await interaction.response.defer()
         try:
-            pool = await qc.build_pool(categoria.value, guild.id, rondas)
+            if playlist:
+                playlist_name, pool = await quiz_playlists.build_pool(playlist, rondas)
+            else:
+                pool = await qc.build_pool(category, guild.id, rondas)
             if len(pool) < MIN_TRACKS:
-                raise RuntimeError("esa categoría no tiene bastantes canciones"
-                                   + (" (aún han sonado pocas con el bot)" if categoria.value == qc.OURS else ""))
+                raise RuntimeError("esa playlist tiene muy pocas canciones" if playlist else
+                                   "esa categoría no tiene bastantes canciones"
+                                   + (" (aún han sonado pocas con el bot)" if category == qc.OURS else ""))
             if voice_client is not None:
                 await music.disconnect_player(guild)  # El bot se había quedado en la llamada tras la música
             voice = await voice_state.channel.connect(self_deaf=True, timeout=20)
@@ -422,7 +435,8 @@ class QuizCog(commands.Cog):
             reason = str(e) if isinstance(e, RuntimeError) else "no pude conectarme al canal de voz"
             logger.warning(f"🎯 Quiz: no pude empezar ({e})")
             return await interaction.followup.send(f"❌ No pude empezar el quiz: {reason}.")
-        game = Game(guild, interaction.channel, voice, categoria.value, rondas, interaction.user.id, pool)
+        game = Game(guild, interaction.channel, voice, category, rondas, interaction.user.id, pool,
+                    playlist_name=playlist_name)
         self.games[guild.id] = game
         await interaction.followup.send(view=start_card(game), allowed_mentions=NO_MENTIONS)
         game.task = asyncio.create_task(self.run(game))

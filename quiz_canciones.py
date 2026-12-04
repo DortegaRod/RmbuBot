@@ -244,6 +244,11 @@ async def build_pool(category: str, guild_id: int, rounds: int) -> List[QuizTrac
         pool = [track for result in results if isinstance(result, list) for track in result]
         if not pool and results and isinstance(results[0], Exception):
             raise RuntimeError(f"no pude leer las canciones de Deezer ({results[0]})")
+    return pick(pool, rounds)
+
+
+def pick(pool: List[QuizTrack], rounds: int) -> List[QuizTrack]:
+    """Las de una partida: sin repetidas, barajadas y unas cuantas más que rondas, por si alguna no carga."""
     unique = list({normalize(t.title) + "|" + normalize(" ".join(t.artists)): t for t in pool}.values())
     random.shuffle(unique)
     return unique[:rounds * 2]
@@ -255,7 +260,10 @@ async def prepare(track: QuizTrack) -> bool:
         if track.song is None:
             await _add_contributors(session, track)
             return bool(track.preview)
-        title, artists, cover = await _answers_for(session, track.song.title)
+        if track.artists:  # Ya se saben (canciones de Spotify que no están en Deezer)
+            title, artists, cover = track.title, track.artists, track.cover
+        else:
+            title, artists, cover = await _answers_for(session, track.song.title)
     error = await _prepare_stream(track.song)
     if error:
         logger.info(f"🎯 Quiz: «{track.song.title}» no se puede poner ({error})")
