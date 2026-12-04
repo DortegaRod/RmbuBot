@@ -42,6 +42,9 @@ NOT_ORIGINAL = re.compile(r"\b(remix|piano|orchestra\w*|cover|a ?cappella|lo-?fi
 # Palabras del nombre de un juego que no bastan para reconocerlo en el título de un vídeo
 WEAK_WORDS = {"the", "and", "del", "los", "las", "for", "super", "legend", "country", "channel", "canal", "dream",
               "land", "rojo", "azul", "oro", "plata", "rubi", "zafiro", "diamante", "perla", "bros"}
+# Sagas cuyos juegos comparten nombres de pistas («Route 1», «Battle Vs Gym Leader»): ahí el nombre de la saga
+# en el vídeo no basta, porque podría ser de otro juego suyo
+STRICT_SERIES = {"Pokémon"}
 ROMAN = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10",
          "xi": "11", "xii": "12", "xiii": "13", "xiv": "14", "xv": "15", "xvi": "16"}
 
@@ -83,9 +86,19 @@ async def _from_deezer(game: Game, track: qc.QuizTrack) -> bool:
 # ==========================================
 
 def _keywords(game: Game) -> List[str]:
-    """Palabras que tienen que salir en el título del vídeo para que sea de ese juego."""
-    words = qc.normalize(" ".join([game.name, game.series, *game.aliases])).split()
-    return [word for word in dict.fromkeys(words) if len(word) >= 3 and word not in WEAK_WORDS and not word.isdigit()]
+    """
+    Palabras que tienen que salir en el título del vídeo para que sea de ese juego. En las sagas de
+    STRICT_SERIES no vale el nombre de la saga, solo las palabras propias del juego («HeartGold»).
+    """
+    def useful(text: str) -> List[str]:
+        words = qc.normalize(text).split()
+        return [word for word in dict.fromkeys(words) if len(word) >= 3 and word not in WEAK_WORDS and not word.isdigit()]
+    if game.series in STRICT_SERIES:
+        series = set(useful(game.series))
+        own = [word for word in useful(" ".join([game.name, *game.aliases])) if word not in series]
+        if own:
+            return own
+    return useful(" ".join([game.name, game.series, *game.aliases]))
 
 
 def _search(query: str) -> List[Song]:
