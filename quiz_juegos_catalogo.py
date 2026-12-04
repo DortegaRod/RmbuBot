@@ -1,8 +1,9 @@
 """
 Los juegos de la categoría «🎮 Videojuegos» del music quiz (quiz_juegos.py).
 
-- Cada juego es de una saga. En cada partida se elige primero la saga, todas con la misma probabilidad, y luego
-  un juego suyo: así ninguna compañía ni saga pesa más que otra por tener muchos juegos en la lista.
+- Cada juego es de una saga. En cada partida se elige primero la saga y luego un juego suyo. Cada saga pesa
+  la raíz de cuántos juegos tiene (4 juegos, el doble que 1): así ninguna compañía ni saga acapara la partida
+  por tener muchos juegos en la lista.
 - Lo que está en Deezer suena con su disco oficial (`deezer`: el id del disco). Lo que no está (Nintendo y
   clásicos de Capcom, Konami...) se busca en YouTube con el nombre de alguna de sus pistas (`youtube`).
 - `composers`: no son respuesta; se enseñan al revelar.

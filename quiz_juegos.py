@@ -1,8 +1,9 @@
 """
 La categoría «🎮 Videojuegos» del music quiz: hay que adivinar de qué juego es lo que suena.
 
-- Los juegos están en quiz_juegos_catalogo.py. Para cada partida se eligen sagas distintas, todas con la misma
-  probabilidad, y de cada una un juego al azar.
+- Los juegos están en quiz_juegos_catalogo.py. Para cada partida se eligen sagas distintas y de cada una un
+  juego al azar. Cada saga pesa la raíz de cuántos juegos tiene: una de 4 juegos sale el doble que una de 1, no
+  el cuádruple (así tener muchos juegos se nota, pero ninguna saga acapara la partida).
 - Si el juego tiene su disco en Deezer, suena una de sus pistas más escuchadas (su fragmento de 30 s). Si no,
   se busca en YouTube una de sus pistas conocidas, descartando versiones (piano, remix, «10 horas»...).
 - Respuestas: el nombre del juego (o uno de sus otros nombres) da el punto del juego; el de la saga, medio, y
@@ -13,6 +14,7 @@ La categoría «🎮 Videojuegos» del music quiz: hay que adivinar de qué jueg
 
 import asyncio
 import logging
+import math
 import random
 import re
 from functools import partial
@@ -162,7 +164,13 @@ def series_map() -> Dict[str, List[Game]]:
 
 
 async def build_pool(rounds: int) -> List[qc.QuizTrack]:
-    """Juegos de sagas distintas (todas igual de probables), unos cuantos más que rondas por si alguno no carga."""
+    """Juegos de sagas distintas, unos cuantos más que rondas por si alguno no carga."""
     by_series = series_map()
-    chosen = random.sample(list(by_series), min(len(by_series), rounds * 2))
+    chosen = weighted_sample(by_series, min(len(by_series), rounds * 2))
     return [_track_for(random.choice(by_series[series])) for series in chosen]
+
+
+def weighted_sample(by_series: Dict[str, List[Game]], count: int) -> List[str]:
+    """`count` sagas distintas; cada una pesa la raíz de cuántos juegos tiene (muestreo sin repetición por pesos)."""
+    keys = {series: random.random() ** (1 / math.sqrt(len(games))) for series, games in by_series.items()}
+    return sorted(keys, key=keys.get, reverse=True)[:count]
