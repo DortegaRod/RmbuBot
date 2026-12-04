@@ -100,7 +100,7 @@ def pick_video(songs: List[Song], game: Game) -> Optional[Song]:
     """El primer vídeo que es del juego, no es una versión y dura lo que una pista."""
     keywords = _keywords(game)
     for song in songs:
-        title = qc.normalize(song.title)
+        title = qc.normalize(re.sub(r"[()\[\]{}]", " ", song.title))  # El juego suele ir entre corchetes
         other_game = "smash" in title.split() and game.series != "Smash Bros"  # Versiones de Smash de otros juegos
         if (not NOT_ORIGINAL.search(song.title) and not other_game
                 and (not song.duration or song.duration <= MAX_SECONDS) and any(word in title.split() for word in keywords)):
