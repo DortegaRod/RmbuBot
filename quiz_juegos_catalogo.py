@@ -206,6 +206,18 @@ GAMES: Tuple[Game, ...] = (
     Y("Castle Crashers", "Castle Crashers", ("Four Brave Champions", "Rage of the Champions")),
     Y("SCP: Containment Breach", "SCP", ("Main Menu Theme", "Light Containment Zone"),
       aliases=("SCP Containment Breach", "Containment Breach")),
+    Y("DOOM Eternal", "DOOM", ("The Only Thing They Fear Is You", "Cultist Base", "Meathook", "Hell on Earth"),
+      "Mick Gordon"),
+    Y("Call of Duty Zombies", "Call of Duty", ("115", "Damned", "Abracadavre", "Beauty of Annihilation"),
+      "Kevin Sherwood", aliases=("CoD Zombies", "Black Ops Zombies", "Call of Duty Black Ops Zombies")),
+    Y("Fortnite", "Fortnite", ("Battle Royale Lobby Theme", "Main Menu Theme", "Victory Royale")),
+    Y("Among Us", "Among Us", ("Main Theme", "Title Theme", "Victory Theme")),
+    Y("ARK: Survival Evolved", "ARK", ("Main Theme", "Menu Theme"), "Gareth Coker",
+      aliases=("ARK Survival Evolved", "ARK Survival")),
+    Y("Umamusume: Pretty Derby", "Umamusume", ("Umapyoi Densetsu", "Make debut!", "Main Theme"),
+      aliases=("Umamusume", "Uma Musume", "Uma Musume Pretty Derby")),
+    Y("Desafío Champions Sendokai", "Sendokai", ("Opening", "Theme Song"),
+      aliases=("Sendokai", "Sendokai Champions", "Desafio Champions Sendokai")),
 
     # ---------- Square Enix ----------
     D("Final Fantasy VI", "Final Fantasy", 417709657, "Nobuo Uematsu", aliases=("FF6", "FFVI")),
@@ -280,6 +292,10 @@ GAMES: Tuple[Game, ...] = (
     D("Horizon Zero Dawn", "Horizon", 420840767, "Joris de Man"),
     D("Death Stranding", "Death Stranding", 116876582, "Ludvig Forssell"),
     D("Gran Turismo 7", "Gran Turismo", 639292551),
+    D("Marvel's Spider-Man", "Spider-Man", 73301712, "John Paesano",
+      aliases=("Spider-Man", "Spiderman", "Spider-Man PS4")),
+    D("Marvel's Spider-Man: Miles Morales", "Spider-Man", 183680942, "John Paesano",
+      aliases=("Spider-Man Miles Morales", "Spiderman Miles Morales", "Miles Morales")),
 
     # ---------- Xbox, Valve, Blizzard ----------
     D("Halo", "Halo", 430056807, "Martin O'Donnell", "Michael Salvatori", aliases=("Halo Combat Evolved",)),
@@ -353,7 +369,6 @@ GAMES: Tuple[Game, ...] = (
       aliases=("Ultra Despair Girls", "Danganronpa Ultra Despair Girls")),
     D("Mewgenics", "Mewgenics", 916803731, "Ridiculon"),
     D("Europa Universalis IV", "Europa Universalis", 96728932, "Andreas Waldetoft", aliases=("EU4", "Europa Universalis")),
-    D("Risk of Rain 2", "Risk of Rain", 162784882, "Chris Christodoulou"),
     D("Dicey Dungeons", "Dicey Dungeons", 348968047, "Chipzel"),
     D("ULTRAKILL", "ULTRAKILL", 451552655, "Heaven Pierce Her"),
     D("Pizza Tower", "Pizza Tower", 435473127, "Mr. Sauceman"),
