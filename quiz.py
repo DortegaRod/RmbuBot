@@ -397,13 +397,43 @@ class QuizCog(commands.Cog):
 
     # ---------- La partida ----------
 
-    def _play(self, game: Game, track: qc.QuizTrack):
+    def _play(self, game: Game, track: qc.QuizTrack) -> music._StderrTail:
         if track.song is not None:
             before = music._ffmpeg_options(track.song)["before_options"] + f" -ss {track.start:.0f}"
         else:
             before = PREVIEW_BEFORE
-        source = discord.FFmpegPCMAudio(track.audio_url, before_options=before, options=f"-vn -t {game.seconds}")
+        ffmpeg_log = music._StderrTail()
+        source = discord.FFmpegPCMAudio(track.audio_url, before_options=before, options=f"-vn -t {game.seconds}",
+                                        stderr=ffmpeg_log)
         game.voice.play(discord.PCMVolumeTransformer(source, volume=DEFAULT_VOLUME))
+        return ffmpeg_log
+
+    async def _start(self, game: Game, current: Round) -> bool:
+        """
+        Pone a sonar la ronda. Si FFmpeg se corta nada más empezar (YouTube a veces contesta 403 a la URL
+        de audio), se reintenta una vez con una URL nueva, como en la música. False si no llega a sonar.
+        """
+        track = current.track
+        for attempt in range(2):
+            ffmpeg_log = self._play(game, track)
+            try:
+                await asyncio.wait_for(current.done.wait(), music.FAST_FAIL_SECONDS)
+                return True  # Ya la acertaron o la saltaron
+            except asyncio.TimeoutError:
+                pass
+            if game.voice.is_playing():
+                return True
+            logger.warning(f"🎯 Quiz: «{track.title}» se cortó nada más empezar. "
+                           f"FFmpeg: {ffmpeg_log.text() or '(sin mensajes)'}")
+            if attempt or track.song is None:
+                return False
+            track.song.stream_url = None
+            error = await music._prepare_stream(track.song)
+            if error:
+                logger.warning(f"🎯 Quiz: no pude volver a sacar el audio de «{track.title}» ({error})")
+                return False
+            await music._wait_until_available(track.song)
+        return False
 
     async def run(self, game: Game):
         try:
@@ -430,15 +460,25 @@ class QuizCog(commands.Cog):
                     await music._wait_until_available(track.song)
                 current.message = await game.channel.send(view=round_card(game, current), allowed_mentions=NO_MENTIONS)
                 game.current = current
+                started_at = asyncio.get_running_loop().time()
                 try:
-                    self._play(game, track)
+                    playing = await self._start(game, current)
                 except Exception as e:
                     logger.warning(f"🎯 Quiz: no pude poner «{track.title}»: {e}")
+                    playing = False
+                if not playing:  # Esta no cuenta: se quita su mensaje y se pasa a la siguiente
                     game.current = None
+                    if game.voice.is_playing():
+                        game.voice.stop()
+                    try:
+                        await current.message.delete()
+                    except discord.HTTPException:
+                        pass
                     number -= 1
                     continue
+                left = game.seconds - (asyncio.get_running_loop().time() - started_at)
                 try:
-                    await asyncio.wait_for(current.done.wait(), game.seconds)
+                    await asyncio.wait_for(current.done.wait(), max(left, 0))
                 except asyncio.TimeoutError:
                     pass
                 current.done.set()
