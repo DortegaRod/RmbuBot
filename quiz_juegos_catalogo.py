@@ -369,6 +369,7 @@ GAMES: Tuple[Game, ...] = (
       aliases=("Ultra Despair Girls", "Danganronpa Ultra Despair Girls")),
     D("Mewgenics", "Mewgenics", 916803731, "Ridiculon"),
     D("Europa Universalis IV", "Europa Universalis", 96728932, "Andreas Waldetoft", aliases=("EU4", "Europa Universalis")),
+    D("Risk of Rain 2", "Risk of Rain", 162784882, "Chris Christodoulou"),
     D("Dicey Dungeons", "Dicey Dungeons", 348968047, "Chipzel"),
     D("ULTRAKILL", "ULTRAKILL", 451552655, "Heaven Pierce Her"),
     D("Pizza Tower", "Pizza Tower", 435473127, "Mr. Sauceman"),
