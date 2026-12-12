@@ -1,11 +1,11 @@
 """
 La categoría «🎮 Videojuegos» del music quiz: hay que adivinar de qué juego es lo que suena.
 
-- Los juegos están en quiz_juegos_catalogo.py. Para cada partida se eligen sagas distintas y de cada una un
-  juego al azar. Cada saga pesa la raíz de cuántos juegos tiene: una de 4 juegos sale el doble que una de 1, no
-  el cuádruple (así tener muchos juegos se nota, pero ninguna saga acapara la partida).
+- Los juegos están en quiz_juegos_catalogo.py. Todas las canciones tienen la misma
+  probabilidad de salir: un juego con 6 sale el doble que uno con 3. En una partida no se repite juego.
+- De cada juego suena la pista que haga más tiempo que no sale (se recuerda hasta que se reinicia el bot).
 - Si el juego tiene su disco en Deezer, suena una de sus pistas más escuchadas (su fragmento de 30 s). Si no,
-  se busca en YouTube una de sus pistas conocidas, descartando versiones (piano, remix, «10 horas»...).
+  suena uno de sus vídeos de YouTube del catálogo; si ya no existe, se busca otro de la misma pista.
 - Respuestas: el nombre del juego (o uno de sus otros nombres) da el punto del juego; el de la saga, medio, y
   quien complete el nombre se lleva el otro medio. El otro punto es el nombre de la pista que suena (si es largo,
   vale un buen trozo seguido). El compositor no cuenta: solo se enseña al revelar.
@@ -14,7 +14,6 @@ La categoría «🎮 Videojuegos» del music quiz: hay que adivinar de qué jueg
 
 import asyncio
 import logging
-import math
 import random
 import re
 from functools import partial
@@ -30,7 +29,6 @@ from quiz_juegos_catalogo import GAMES, UNNAMED_SERIES, Game
 
 logger = logging.getLogger(__name__)
 
-TOP_TRACKS = 12        # De cada disco de Deezer, entre cuántas de sus pistas más escuchadas se elige
 ALBUM_LIMIT = 300      # Pistas que se piden de cada disco
 YOUTUBE_RESULTS = 6    # Resultados de YouTube que se miran para cada pista
 MIN_SECONDS = 30       # Las pistas más cortas son efectos y jingles
@@ -51,6 +49,25 @@ ROMAN = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "vii
          "xi": "11", "xii": "12", "xiii": "13", "xiv": "14", "xv": "15", "xvi": "16"}
 
 
+# Juego -> sus pistas que ya han sonado, de la más antigua a la más reciente
+_heard: Dict[str, List[str]] = {}
+
+
+def _fresh_first(game: Game, pieces: List[str]) -> List[str]:
+    """Las pistas en el orden en que conviene ponerlas: las que no han sonado (al azar) y luego las más antiguas."""
+    heard = _heard.get(game.name, [])
+    new = [piece for piece in pieces if piece not in heard]
+    random.shuffle(new)
+    return new + [piece for piece in heard if piece in pieces]
+
+
+def _mark_heard(game: Game, piece: str):
+    heard = _heard.setdefault(game.name, [])
+    if piece in heard:
+        heard.remove(piece)
+    heard.append(piece)
+
+
 def with_numbers(name: str) -> str:
     """«Final Fantasy VII» -> «Final Fantasy 7» (para que valga escrito de las dos formas)."""
     return " ".join(ROMAN.get(word.lower(), word) for word in name.split())
@@ -66,17 +83,29 @@ def _set_piece(track: qc.QuizTrack, piece: str):
 # DEEZER
 # ==========================================
 
+def top_tracks(game: Game, items: List[dict]) -> List[dict]:
+    """Las pistas más escuchadas del disco que pueden sonar, sin versiones repetidas de la misma."""
+    items = [item for item in items if item.get("preview") and item.get("readable", True)
+             and (item.get("duration") or MIN_SECONDS) >= MIN_SECONDS]  # Sin jingles («Game Over»)
+    by_title: Dict[str, dict] = {}
+    for item in sorted(items, key=lambda item: -(item.get("rank") or 0)):
+        title = item.get("title_short") or item.get("title") or ""
+        by_title.setdefault(qc.normalize(title) or title, item)
+    return list(by_title.values())[:game.top]
+
+
 async def _from_deezer(game: Game, track: qc.QuizTrack) -> bool:
     """Elige una de las pistas más escuchadas del disco del juego."""
     async with aiohttp.ClientSession(timeout=qc.TIMEOUT) as session:
         data = await qc._get(session, f"album/{game.deezer}/tracks", limit=ALBUM_LIMIT)
-    items = [item for item in data.get("data") or [] if item.get("preview") and item.get("readable", True)
-             and (item.get("duration") or MIN_SECONDS) >= MIN_SECONDS]  # Sin jingles («Game Over»)
+    items = top_tracks(game, data.get("data") or [])
     if not items:
         logger.info(f"🎯 Quiz: el disco de «{game.name}» no tiene fragmentos")
         return False
-    items.sort(key=lambda item: -(item.get("rank") or 0))
-    item = random.choice(items[:TOP_TRACKS])
+    by_id = {str(item.get("id")): item for item in items}
+    chosen = _fresh_first(game, list(by_id))[0]
+    _mark_heard(game, chosen)
+    item = by_id[chosen]
     _set_piece(track, item.get("title_short") or item.get("title") or "")
     track.preview, track.deezer_id, track.link = item["preview"], item.get("id"), item.get("link", "")
     track.cover = COVER_URL.format(item["md5_image"]) if item.get("md5_image") else ""
@@ -124,20 +153,27 @@ def pick_video(songs: List[Song], game: Game) -> Optional[Song]:
 
 
 async def _from_youtube(game: Game, track: qc.QuizTrack) -> bool:
-    """Busca en YouTube una de las pistas conocidas del juego."""
-    piece = random.choice(game.youtube)
-    try:
-        found = pick_video(await asyncio.to_thread(_search, f"{game.name} {piece} OST"), game)
-    except Exception as e:
-        logger.info(f"🎯 Quiz: no pude buscar «{game.name} - {piece}» en YouTube ({e})")
-        return False
-    if found is None:
-        logger.info(f"🎯 Quiz: no encontré «{game.name} - {piece}» en YouTube")
-        return False
+    """Pone una de las pistas del juego, con el vídeo del catálogo. Si ya no funciona, la busca en YouTube."""
+    videos = dict(game.youtube)
+    piece = _fresh_first(game, list(videos))[0]
+    _mark_heard(game, piece)  # Aunque luego no cargue: así la próxima vez se prueba otra
+    song = Song(title=f"{game.name} - {piece}", webpage_url=f"https://www.youtube.com/watch?v={videos[piece]}",
+                thumbnail=f"https://i.ytimg.com/vi/{videos[piece]}/hqdefault.jpg")
+    error = await music._prepare_stream(song)
+    if error:
+        logger.warning(f"🎯 Quiz: el vídeo de «{game.name} - {piece}» no funciona ({error}): {song.webpage_url}")
+        try:
+            found = pick_video(await asyncio.to_thread(_search, f"{game.name} {piece} OST"), game)
+        except Exception as e:
+            logger.info(f"🎯 Quiz: no pude buscar «{game.name} - {piece}» en YouTube ({e})")
+            return False
+        if found is None:
+            logger.info(f"🎯 Quiz: no encontré «{game.name} - {piece}» en YouTube")
+            return False
+        song = Song(title=song.title, webpage_url=found.webpage_url, thumbnail=found.thumbnail,
+                    duration=found.duration)
     _set_piece(track, piece)
-    track.song = Song(title=f"{game.name} - {piece}", webpage_url=found.webpage_url, thumbnail=found.thumbnail,
-                      duration=found.duration)
-    track.link, track.cover = found.webpage_url, found.thumbnail
+    track.song, track.link, track.cover = song, song.webpage_url, song.thumbnail
     return True
 
 
@@ -156,21 +192,7 @@ def _track_for(game: Game) -> qc.QuizTrack:
                         credits=", ".join(game.composers), before_play=partial(source, game))
 
 
-def series_map() -> Dict[str, List[Game]]:
-    by_series: Dict[str, List[Game]] = {}
-    for game in GAMES:
-        by_series.setdefault(game.series, []).append(game)
-    return by_series
-
-
 async def build_pool(rounds: int) -> List[qc.QuizTrack]:
-    """Juegos de sagas distintas, unos cuantos más que rondas por si alguno no carga."""
-    by_series = series_map()
-    chosen = weighted_sample(by_series, min(len(by_series), rounds * 2))
-    return [_track_for(random.choice(by_series[series])) for series in chosen]
-
-
-def weighted_sample(by_series: Dict[str, List[Game]], count: int) -> List[str]:
-    """`count` sagas distintas; cada una pesa la raíz de cuántos juegos tiene (muestreo sin repetición por pesos)."""
-    keys = {series: random.random() ** (1 / math.sqrt(len(games))) for series, games in by_series.items()}
-    return sorted(keys, key=keys.get, reverse=True)[:count]
+    """Juegos distintos, unos cuantos más que rondas por si alguno no carga. Cada juego pesa lo que sus canciones."""
+    keys = {game.name: random.random() ** (1 / game.songs) for game in GAMES}  # Muestreo por pesos, sin repetir
+    return [_track_for(game) for game in sorted(GAMES, key=lambda game: -keys[game.name])[:rounds * 2]]
