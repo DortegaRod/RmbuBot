@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import discord
 import yt_dlp
 
-from config import MAX_QUEUE_SIZE, INACTIVITY_TIMEOUT, DEFAULT_VOLUME, EMPTY_CHANNEL_TIMEOUT
+from config import MAX_QUEUE_SIZE, INACTIVITY_TIMEOUT, DEFAULT_VOLUME, EMPTY_CHANNEL_TIMEOUT, YOUTUBE_COOKIES
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +94,10 @@ _BASE_YDL_OPTIONS = {
 }
 if DENO_PATH:
     _BASE_YDL_OPTIONS['js_runtimes'] = {'deno': {'path': DENO_PATH}}
+if YOUTUBE_COOKIES:
+    # Las peticiones van como esa cuenta: YouTube deja de pedir la verificación de «no soy un robot».
+    # yt-dlp guarda en el mismo archivo las cookies que YouTube renueva, así que tiene que poder escribirlo.
+    _BASE_YDL_OPTIONS['cookiefile'] = YOUTUBE_COOKIES
 
 # Configuración de yt-dlp para búsquedas rápidas (Extracción plana o Lazy Loading)
 YDL_SEARCH_OPTIONS = {
@@ -432,6 +436,12 @@ def _friendly_error(error: Exception) -> str:
     text = str(error).replace("ERROR: ", "")
     low = text.lower()
     if "sign in to confirm" in low or "not a bot" in low:
+        if not YOUTUBE_COOKIES:
+            logger.warning("🤖 YouTube pide verificar que no es un robot. Si pasa a menudo, configura "
+                           "YOUTUBE_COOKIES en el .env (ver .env.example)")
+        else:
+            logger.warning("🤖 YouTube pide verificar que no es un robot aun con cookies: puede que hayan "
+                           "caducado (se cerró la sesión de esa cuenta). Exporta unas nuevas")
         return "YouTube está bloqueando al servidor del bot (pide verificar que no es un robot)"
     if "private video" in low:
         return "el vídeo es privado"
@@ -783,6 +793,8 @@ def log_dependency_status():
         import yt_dlp_ejs  # noqa: F401
     except ImportError:
         logger.warning("⚠️ Falta yt-dlp-ejs para YouTube: pip install -U \"yt-dlp[default]\"")
+    if YOUTUBE_COOKIES:
+        logger.info(f"🍪 YouTube con las cookies de {YOUTUBE_COOKIES}")
     if DENO_PATH:
         logger.info(f"🦕 Deno para YouTube: {DENO_PATH}")
     elif bits == 32:

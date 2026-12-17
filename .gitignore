@@ -29,6 +29,8 @@ env/
 # Environment variables
 .env
 .env.local
+# Cookies de YouTube (YOUTUBE_COOKIES): son una sesión iniciada
+cookies*.txt
 
 # Database (incluidos los ficheros auxiliares del modo WAL, que también contienen mensajes)
 *.db

@@ -135,6 +135,25 @@ else:
     print("   ❌ Deno no encontrado (YouTube irá peor o fallará)")
     problems.append("pip install -U deno")
 
+cookies = ""
+try:
+    from dotenv import dotenv_values
+    cookies = (dotenv_values(Path(__file__).parent / ".env").get("YOUTUBE_COOKIES") or "").strip()
+except Exception:
+    pass
+if cookies:
+    path = Path(cookies).expanduser()
+    path = path if path.is_absolute() else Path(__file__).parent / path
+    if not path.is_file():
+        print(f"   ❌ YOUTUBE_COOKIES apunta a {path}, que no existe")
+        problems.append("Revisa la ruta de YOUTUBE_COOKIES en el .env")
+    elif not os.access(path, os.W_OK):
+        print(f"   ⚠️  Cookies de YouTube en {path}, pero el bot no puede escribirlas (yt-dlp las renueva ahí)")
+    else:
+        print(f"   ✅ Cookies de YouTube: {path}")
+else:
+    print("   ℹ️  Sin cookies de YouTube (YOUTUBE_COOKIES). Solo hacen falta si YouTube bloquea al servidor")
+
 # --- FFmpeg ---
 check("🎬 FFmpeg")
 try:

@@ -486,6 +486,10 @@ GAMES: Tuple[Game, ...] = (
         "Bump in the Night": "As_-OhpmT5Y", "Blue Feather": "J14gqBgPbkI",
     },
       aliases=("SCP Containment Breach", "Containment Breach")),
+    Y("SCP: Secret Laboratory", "SCP", {
+        "The Final Flash of Existence": "CiJDfcadZMk", "Melancholy": "J0DfhW9sqQU", "We Gotta Run": "keC6yd7hQWg",
+        "Blind Rage": "Eg4rgSDX3bU",
+    }, aliases=("SCP Secret Lab", "Secret Laboratory", "Secret Lab", "SCP SL", "SCPSL")),
     Y("DOOM Eternal", "DOOM", {
         "The Only Thing They Fear Is You": "kpnW68Q8ltc", "Cultist Base": "24W_dmJIqfA", "Meathook": "hT9ZwQKowuk",
         "Hell on Earth": "6_wrVfEOb5k", "The Doom Hunter": "wj0ts9gwvbs", "Gladiator": "p3wS--z5qC4",
@@ -532,6 +536,10 @@ GAMES: Tuple[Game, ...] = (
         "Noisy Notebook A": "mEZ7o7UQY94", "Noisy Notebook C": "fUFHkjTbulA", "Silly Science A": "RBvIW7wVEt4",
         "Cosmic Comics A": "rnHuJOeYqig",
     }, aliases=("Snipperclips Plus",)),
+    Y("Lethal Company", "Lethal Company", {
+        "Menu Theme": "ooSEwO5I5SE", "Icecream Song": "S8V5fySc_6o", "Boombox Song 5": "TgcE-0NcfP0",
+        "Boombox Song 1": "yl-_Lpk6MjM", "Jester Music Box": "JAB0MyszlpQ", "Company Building Music": "5F29rb2grns",
+    }, "Zeekerss"),
     Y("FIFA 17", "FIFA", {
         "Youth": "3CmSOSsQxuo", "Send Them Off!": "suKEtciVBvk", "Move": "Dvxn-YF4Ck0", "Shelter": "ggub_6-S9qU",
     }),
@@ -687,6 +695,8 @@ GAMES: Tuple[Game, ...] = (
     D("Danganronpa Another Episode: Ultra Despair Girls", "Danganronpa", 145108102, 3, "Masafumi Takada",
       aliases=("Ultra Despair Girls", "Danganronpa Ultra Despair Girls")),
     D("Mewgenics", "Mewgenics", 916803731, 4, "Ridiculon"),
+    D("Hearts of Iron IV", "Hearts of Iron", 96719262, 5, "Andreas Waldetoft",
+      aliases=("Hearts of Iron 4", "HOI4", "HOI 4", "HOI")),
     D("Europa Universalis IV", "Europa Universalis", 96728932, 4, "Andreas Waldetoft", aliases=("EU4", "Europa Universalis")),
     D("Risk of Rain 2", "Risk of Rain", 162784882, 4, "Chris Christodoulou"),
     D("Dicey Dungeons", "Dicey Dungeons", 348968047, 3, "Chipzel"),

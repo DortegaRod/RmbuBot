@@ -64,6 +64,18 @@ DEFAULT_VOLUME = _env_float("DEFAULT_VOLUME", 0.5)
 INACTIVITY_TIMEOUT = _env_int("INACTIVITY_TIMEOUT", 300)      # Red de seguridad: sin música ni nadie en el canal (al acabarse la cola sin nadie, se va ya)
 EMPTY_CHANNEL_TIMEOUT = _env_int("EMPTY_CHANNEL_TIMEOUT", 60)  # Nadie en el canal de voz: 1 minuto
 
+# YouTube: archivo de cookies (formato Netscape) de una cuenta, para cuando YouTube bloquea al servidor
+# («Sign in to confirm you're not a bot»). Vacío = sin cookies. Ruta absoluta o relativa a la carpeta del bot.
+_cookies = os.environ.get("YOUTUBE_COOKIES", "").strip()
+YOUTUBE_COOKIES = None
+if _cookies:
+    _path = Path(_cookies).expanduser()
+    _path = _path if _path.is_absolute() else Path(__file__).parent / _path
+    if _path.is_file():
+        YOUTUBE_COOKIES = str(_path)
+    else:
+        logger.warning(f"⚠️ YOUTUBE_COOKIES apunta a {_path}, que no existe: YouTube irá sin cookies")
+
 # Validaciones
 if MAX_QUEUE_SIZE < 1:
     logger.warning(f"⚠️ MAX_QUEUE_SIZE ({MAX_QUEUE_SIZE}) inválido, usando 100")
