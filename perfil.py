@@ -3,7 +3,7 @@ Perfil de personaje (/perfil): título, nivel, puesto y desde cuándo está la p
 
 - El título es un rol. Los admins marcan con /titulos qué roles lo son, y sale el más alto (en la lista
   de roles del servidor) de esos que tenga la persona. Sin ninguno, el perfil no lleva título.
-- El nivel y el puesto salen si los niveles están activados en el servidor (niveles.py).
+- El nivel, el puesto y qué parte de la experiencia es de texto y cuál de voz salen si los niveles están activados en el servidor (niveles.py).
 - Las monedas no salen en el perfil: los botones 💰 Inventario y ⚒️ Forja abren las tarjetas privadas de
   forja.py del dueño del perfil. Si las abre otra persona, solo puede mirarlas.
 - Las cuentas vinculadas comparten nivel y monedas; la fecha es la de la que entró antes al servidor.
@@ -116,8 +116,13 @@ class PerfilCog(commands.Cog):
             card.separator()
             # El nivel como subtítulo: es lo que más se mira, que se vea grande
             level = niveles.level_for_xp(xp)
+            text_xp, voice_xp = await asyncio.to_thread(niveles.text_voice_xp, guild.id, group)
+            origin = ""
+            if text_xp + voice_xp:  # Nada apuntado todavía: sin porcentajes
+                text_share = round(100 * text_xp / (text_xp + voice_xp))
+                origin = f"\n💬 Texto **{text_share} %**{tarjetas.FIELD_SEP}🔊 Voz **{100 - text_share} %**"
             card.text(f"### 📈 Nivel {level}{position}\n{niveles.level_progress(xp)}\n"
-                      f"-# ✨ {monedas.fmt_number(xp)} de experiencia en total")
+                      f"-# ✨ {monedas.fmt_number(xp)} de experiencia en total{origin}")
 
         # Las monedas, aparte: el inventario y la forja de esta persona se abren en privado (solo ella las usa)
         card.separator()

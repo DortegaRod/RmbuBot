@@ -11,6 +11,8 @@ salvo la voz, que va más despacio:
 - Roles de recompensa acumulativos y aviso de subida de nivel en el canal configurado.
 - Todo va por persona: las cuentas vinculadas (cuentas.py) suman su experiencia y comparten
   la espera entre mensajes y el tiempo en voz (dos cuentas a la vez no dan el doble).
+- Se apunta cuánta experiencia se gana por texto y cuánta por voz, para los porcentajes de /perfil. La de
+  antes de apuntarlo, la importada y la que ponga un admin no cuentan en ellos.
 
 Solo cuenta en los servidores donde un admin lo activa con /setup-niveles.
 """
@@ -44,6 +46,7 @@ VOICE_XP = 1            # Experiencia por cada VOICE_INTERVAL minutos en voz (Am
 VOICE_INTERVAL = 5      # Minutos
 VOICE_MIN_USERS = 1     # Personas mínimas en el canal (1 = también estando solo)
 GLOBAL_MULTIPLIER = 1
+FROM_TEXT, FROM_VOICE = "texto", "voz"  # Origen de la experiencia (tabla niveles_origen)
 
 RANKING_PAGE_SIZE = 10
 MAX_IMPORT_BYTES = 1_000_000
@@ -95,6 +98,13 @@ _SCHEMA = (
         xp INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (guild_id, user_id)
     )""",
+    """CREATE TABLE IF NOT EXISTS niveles_origen (
+        guild_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        origen TEXT NOT NULL,
+        xp INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, origen)
+    )""",
     """CREATE TABLE IF NOT EXISTS niveles_config (
         guild_id INTEGER PRIMARY KEY,
         channel_id INTEGER NOT NULL
@@ -127,9 +137,9 @@ def _sum_xp(conn, guild_id: int, group: List[int]) -> int:
     return row[0]
 
 
-def add_xp(guild_id: int, user_id: int, amount: int, group: List[int]) -> int:
+def add_xp(guild_id: int, user_id: int, amount: int, group: List[int], source: str) -> int:
     """
-    Suma experiencia a una cuenta y devuelve el total de la persona (todas sus cuentas).
+    Suma experiencia a una cuenta (apuntando si es de texto o de voz) y devuelve el total de la persona (todas sus cuentas).
     La suma y la lectura van en la misma transacción: es correcto aunque lleguen dos a la vez.
     """
     with db.get_db_connection() as conn:
@@ -138,7 +148,21 @@ def add_xp(guild_id: int, user_id: int, amount: int, group: List[int]) -> int:
             "ON CONFLICT(guild_id, user_id) DO UPDATE SET xp = xp + excluded.xp",
             (guild_id, user_id, amount)
         )
+        conn.execute(
+            "INSERT INTO niveles_origen (guild_id, user_id, origen, xp) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(guild_id, user_id, origen) DO UPDATE SET xp = xp + excluded.xp",
+            (guild_id, user_id, source, amount)
+        )
         return _sum_xp(conn, guild_id, group)
+
+
+def text_voice_xp(guild_id: int, group: List[int]) -> Tuple[int, int]:
+    """Experiencia apuntada de una persona (todas sus cuentas): (por texto, por voz)."""
+    placeholders = ",".join("?" * len(group))
+    with db.get_db_connection() as conn:
+        rows = dict(conn.execute(f"SELECT origen, SUM(xp) FROM niveles_origen WHERE guild_id = ? "
+                                 f"AND user_id IN ({placeholders}) GROUP BY origen", (guild_id, *group)).fetchall())
+    return rows.get(FROM_TEXT, 0), rows.get(FROM_VOICE, 0)
 
 
 def person_xp(guild_id: int, group: List[int]) -> int:
@@ -382,10 +406,10 @@ class NivelesCog(commands.Cog):
 
     # ---------- Experiencia ----------
 
-    async def award(self, guild: discord.Guild, member: discord.Member, amount: int):
+    async def award(self, guild: discord.Guild, member: discord.Member, amount: int, source: str):
         """Suma experiencia y, si la persona sube de nivel, le da los roles de recompensa y lo anuncia."""
         group = cuentas.group_of(guild.id, member.id)
-        new_total = await asyncio.to_thread(add_xp, guild.id, member.id, amount, group)
+        new_total = await asyncio.to_thread(add_xp, guild.id, member.id, amount, group, source)
         old_level, new_level = level_for_xp(new_total - amount), level_for_xp(new_total)
         if new_level > old_level:
             roles = await self.sync_person(guild, member.id, new_level)
@@ -474,7 +498,7 @@ class NivelesCog(commands.Cog):
         channel = message.channel
         multipliers = self.multipliers.get(message.guild.id, {})
         multiplier = multipliers.get(channel.id) or multipliers.get(getattr(channel, "parent_id", None)) or 1
-        await self.award(message.guild, message.author, MESSAGE_XP * GLOBAL_MULTIPLIER * multiplier)
+        await self.award(message.guild, message.author, MESSAGE_XP * GLOBAL_MULTIPLIER * multiplier, FROM_TEXT)
 
     @tasks.loop(minutes=1)
     async def voice_xp(self):
@@ -502,7 +526,7 @@ class NivelesCog(commands.Cog):
                         minutes = self.voice_minutes.get(key, 0) + 1
                         if minutes >= VOICE_INTERVAL:
                             minutes = 0
-                            await self.award(guild, member, VOICE_XP)
+                            await self.award(guild, member, VOICE_XP, FROM_VOICE)
                         self.voice_minutes[key] = minutes
                 # Quien sale de voz pierde los minutos que no llegaron a un intervalo completo
                 for key in [k for k in self.voice_minutes if k[0] == guild.id and k not in present]:
