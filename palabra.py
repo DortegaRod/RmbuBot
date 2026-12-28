@@ -49,6 +49,7 @@ HIDDEN = EMPTY  # Primera fila de los resultados publicados (tapada, como las fi
 VALID_WORDS: set = set()  # Palabras aceptadas como intento (normalizadas: sin tildes)
 ANSWERS: List[str] = []   # Posibles palabras del día, escritas con sus tildes
 
+ALPHABET = "abcdefghijklmnñopqrstuvwxyz"
 _ACCENTS = str.maketrans("áéíóúüàèìòùâêîôû", "aeiouuaeiouaeiou")
 
 
@@ -328,7 +329,7 @@ def _next_word_at() -> int:
 
 
 def _letters_summary(guesses: List[str], answer: str) -> str:
-    """Qué letras están y cuáles están descartadas (lo que en Wordle es el teclado de colores)."""
+    """Qué letras están, cuáles están descartadas y cuáles faltan por probar (lo que en Wordle es el teclado de colores)."""
     rank = {GRAY: 0, YELLOW: 1, GREEN: 2}
     best: Dict[str, str] = {}
     for guess in guesses:
@@ -342,6 +343,9 @@ def _letters_summary(guesses: List[str], answer: str) -> str:
         lines.append(f"✅ Están: **{present}**")
     if absent:
         lines.append(f"❌ No están: {absent}")
+    if best:
+        untried = " ".join(letter.upper() for letter in ALPHABET if letter not in best)
+        lines.append(f"❔ Sin probar: {untried}")
     return "\n".join(lines)
 
 
