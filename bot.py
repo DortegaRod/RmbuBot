@@ -30,6 +30,7 @@ from cuentas import CuentasCog
 from niveles import NivelesCog
 from perfil import PerfilCog
 from eventos_voz import EventosVozCog
+from jugar import JugarCog
 from clips import ClipsCog
 from canciones import CancionesCog
 from moderacion import ModeracionCog
@@ -77,6 +78,8 @@ class MusicBot(commands.Bot):
         await self.add_cog(PerfilCog(self))
         # Eventos de voz: /evento-voz; evento de Discord automático al entrar alguien con el rol en su canal
         await self.add_cog(EventosVozCog(self))
+        # Jugar: /jugar menciona al rol de un juego con una votación, y /setup-jugar elige el canal y los roles
+        await self.add_cog(JugarCog(self))
         # Top de clips: en los canales elegidos, el último mensaje es siempre el top de clips más votados
         await self.add_cog(ClipsCog(self))
         # Top de canciones: /top-canciones, con las que más han sonado (o las que más ha pedido alguien)

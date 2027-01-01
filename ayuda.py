@@ -1,5 +1,5 @@
 """
-/help: una tarjeta con un menú para elegir sección (Música, Palabra del día, Gremio y Administración).
+/help: una tarjeta con un menú para elegir sección (Música, Palabra del día, Gremio, Jugar, Administración y Moderación).
 La sección de administración solo la ven quienes tienen «Gestionar servidor».
 Los comandos se pueden pulsar desde la ayuda para escribirlos (cuando se conocen sus IDs).
 """
@@ -57,6 +57,16 @@ def _gremio() -> str:
     )
 
 
+def _jugar() -> str:
+    return (
+        "## 🎮 Jugar\n"
+        f"{cmd('jugar')} — Avisa a la gente de un juego, con una votación: ✅ Asisto · 💭 Puede · ❌ No\n"
+        "-# La `hora` es opcional (hora de España): sin ella, es para ahora. Si ya ha pasado, es la de mañana.\n"
+        "-# A la hora se avisa a quienes votaron Asisto o Puede. Pulsa otra vez tu voto para quitarlo.\n"
+        "-# Quien convoca puede cancelar la partida con el botón."
+    )
+
+
 def _admin() -> str:
     return (
         "## ⚙️ Administración\n"
@@ -70,6 +80,7 @@ def _admin() -> str:
         f"{cmd('vincular-cuentas')} — Vincula cuentas de una persona sin pedirle confirmación\n"
         f"{cmd('evento-voz')} — Evento de Discord automático cuando alguien con un rol entra en un canal de voz\n"
         f"{cmd('setup-eventos')} — Canal donde se avisa con el enlace cuando empieza un evento\n"
+        f"{cmd('setup-jugar')} — Canal y roles de juegos a los que se puede convocar con /jugar\n"
         f"{cmd('titulos')} — Qué roles salen como título en el perfil\n"
         f"{cmd('clips')} — Canales con el top de clips más votados, siempre como último mensaje\n"
         f"{cmd('setup-canciones')} — Canal de canciones, del que se leen las que ya habían sonado\n"
@@ -97,6 +108,7 @@ SECTIONS: Dict[str, Tuple[str, str, str, Callable[[], str]]] = {
     "musica": ("🎵", "Música", "YouTube, Spotify y radios, con botones en cada canción", _music),
     "palabra": ("📊", "Palabra del día", "El Wordle en español, con rachas", _palabra),
     "niveles": ("📜", "Gremio", "Tu perfil, nivel y el ranking del gremio", _gremio),
+    "jugar": ("🎮", "Jugar", "Convoca a la gente de un juego, con votación", _jugar),
     "admin": ("⚙️", "Administración", "Configuración del bot (solo admins)", _admin),
     "moderacion": ("🛡️", "Moderación", "Reglas por canal: solo vídeos, solo audios o los dos (solo admins)", _moderacion),
 }
