@@ -4,9 +4,7 @@ Perfil de personaje (/perfil): título, nivel, puesto y desde cuándo está la p
 - El título es un rol. Los admins marcan con /titulos qué roles lo son, y sale el más alto (en la lista
   de roles del servidor) de esos que tenga la persona. Sin ninguno, el perfil no lleva título.
 - El nivel, el puesto y qué parte de la experiencia es de texto y cuál de voz salen si los niveles están activados en el servidor (niveles.py).
-- Las monedas no salen en el perfil: los botones 💰 Inventario y ⚒️ Forja abren las tarjetas privadas de
-  forja.py del dueño del perfil. Si las abre otra persona, solo puede mirarlas.
-- Las cuentas vinculadas comparten nivel y monedas; la fecha es la de la que entró antes al servidor.
+- Las cuentas vinculadas comparten nivel; la fecha es la de la que entró antes al servidor.
 """
 
 import asyncio
@@ -21,8 +19,6 @@ from discord.utils import escape_markdown
 
 import cuentas
 import db
-import forja
-import monedas
 import niveles
 import tarjetas
 from tarjetas import NO_MENTIONS
@@ -75,7 +71,6 @@ class PerfilCog(commands.Cog):
 
     async def cog_load(self):
         init_db()
-        monedas.init_db()
         self.titles = load_titles()
 
     def title_of(self, member: discord.Member) -> Optional[discord.Role]:
@@ -89,11 +84,11 @@ class PerfilCog(commands.Cog):
         return cog if cog is not None and guild_id in cog.channels else None
 
     async def perfil_card(self, member: discord.Member) -> tarjetas.Card:
-        """La tarjeta del perfil, con los botones del inventario y la forja de esa persona."""
+        """La tarjeta del perfil."""
         guild = member.guild
         group = cuentas.group_of(guild.id, member.id)
 
-        # Bloques separados: quién es (junto al avatar), su progreso y sus botones. Un icono por dato,
+        # Bloques separados: quién es (junto al avatar), y su progreso. Un icono por dato,
         # que diga qué es; lo importante en negrita o en grande y lo secundario en pequeño (-#)
         card = tarjetas.Card(member.colour if member.colour.value else tarjetas.LEVELS)
         identity = [f"## 🛡️ {escape_markdown(member.display_name)}"]
@@ -122,16 +117,13 @@ class PerfilCog(commands.Cog):
                 text_share = round(100 * text_xp / (text_xp + voice_xp))
                 origin = f"\n💬 Texto **{text_share} %**{tarjetas.FIELD_SEP}🔊 Voz **{100 - text_share} %**"
             card.text(f"### 📈 Nivel {level}{position}\n{niveles.level_progress(xp)}\n"
-                      f"-# ✨ {monedas.fmt_number(xp)} de experiencia en total{origin}")
+                      f"-# ✨ {niveles.fmt_number(xp)} de experiencia en total{origin}")
 
-        # Las monedas, aparte: el inventario y la forja de esta persona se abren en privado (solo ella las usa)
-        card.separator()
-        card.buttons(forja.OpenInventoryButton(member.id), forja.OpenForgeButton(member.id))
         if len(group) > 1:
             card.note("🔗 Cuentas vinculadas: " + " · ".join(f"<@{user_id}>" for user_id in group))
         return card
 
-    @app_commands.command(name="perfil", description="Perfil de personaje: título, nivel, puesto, antigüedad, inventario y forja")
+    @app_commands.command(name="perfil", description="Perfil de personaje: título, nivel, puesto y antigüedad")
     @app_commands.guild_only()
     @app_commands.describe(usuario="De quién ver el perfil (por defecto, el tuyo)")
     async def perfil(self, interaction: discord.Interaction, usuario: Optional[discord.Member] = None):

@@ -29,7 +29,6 @@ from palabra import PalabraCog
 from cuentas import CuentasCog
 from niveles import NivelesCog
 from perfil import PerfilCog
-from forja import ForjaCog
 from eventos_voz import EventosVozCog
 from clips import ClipsCog
 from canciones import CancionesCog
@@ -74,10 +73,8 @@ class MusicBot(commands.Bot):
         await self.add_cog(CuentasCog(self))
         # Niveles: experiencia por mensajes y voz, avisos y roles de recompensa
         await self.add_cog(NivelesCog(self))
-        # Perfil de personaje: /perfil (título, nivel, monedas) y /titulos
+        # Perfil de personaje: /perfil (título, nivel) y /titulos
         await self.add_cog(PerfilCog(self))
-        # Forja: /craftear y sus botones (plata y oro se craftean con cobre)
-        await self.add_cog(ForjaCog(self))
         # Eventos de voz: /evento-voz; evento de Discord automático al entrar alguien con el rol en su canal
         await self.add_cog(EventosVozCog(self))
         # Top de clips: en los canales elegidos, el último mensaje es siempre el top de clips más votados
@@ -132,7 +129,7 @@ async def on_ready():
     """Se dispara cuando el bot establece conexión exitosa con los servidores de Discord."""
     global log_guild_id
     logger.info(f"✅ Bot conectado como {bot.user}")
-    # Emojis propios (monedas, barra de progreso): los de la aplicación (o de un servidor) por su nombre
+    # Emojis propios (barra de progreso): los de la aplicación (o de un servidor) por su nombre
     await tarjetas.find_emojis(bot)
 
     # Autodetección del servidor de auditoría a partir del canal de logs.

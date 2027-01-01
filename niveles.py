@@ -33,7 +33,6 @@ from discord.utils import escape_markdown
 
 import cuentas
 import db
-import monedas
 import tarjetas
 from tarjetas import NO_MENTIONS
 
@@ -53,7 +52,7 @@ MAX_IMPORT_BYTES = 1_000_000
 LINKS_FILE = Path(__file__).parent / "datos" / "cuentas_vinculadas.txt"
 
 
-def _fmt(number: int) -> str:
+def fmt_number(number: int) -> str:
     """68565 -> '68.565'."""
     return f"{number:,}".replace(",", ".")
 
@@ -314,7 +313,7 @@ def plan_import(guild_id: int, members: List[discord.Member], entries: List[Tupl
             unknown += 1  # Gente que ya no está en el servidor
             continue
         if level_for_xp(xp) != level:
-            problems.append((xp, f"«{shown}»: {_fmt(xp)} de experiencia no da nivel {level}; revísalo"))
+            problems.append((xp, f"«{shown}»: {fmt_number(xp)} de experiencia no da nivel {level}; revísalo"))
             continue
         # Repetido con la misma experiencia = la misma entrada (pasa al cambiar de página en la web)
         if key in confirmed:
@@ -327,23 +326,23 @@ def plan_import(guild_id: int, members: List[discord.Member], entries: List[Tupl
         candidates = index.get(key, {})
         people = {cuentas.principal_of(guild_id, user_id) for user_id in candidates}
         if not people:
-            problems.append((xp, f"«{shown}» ({_fmt(xp)} exp): no lo encuentro en el servidor"))
+            problems.append((xp, f"«{shown}» ({fmt_number(xp)} exp): no lo encuentro en el servidor"))
         elif len(people) > 1:
-            problems.append((xp, f"«{shown}» ({_fmt(xp)} exp): hay {len(people)} personas distintas con ese nombre "
+            problems.append((xp, f"«{shown}» ({fmt_number(xp)} exp): hay {len(people)} personas distintas con ese nombre "
                                  f"(vincúlalas si son la misma)"))
         else:
             found[people.pop()][(key, xp)] = name
 
     for line, group_entries in missing.items():
         total = sum(group_entries.values())
-        problems.append((total, f"«{escape_markdown(line)}» ({_fmt(total)} exp en total): "
+        problems.append((total, f"«{escape_markdown(line)}» ({fmt_number(total)} exp en total): "
                                 f"no encuentro ninguna de sus cuentas"))
 
     totals: Dict[int, int] = {}
     for principal, person_entries in found.items():
         accounts = len(cuentas.group_of(guild_id, principal))
         if principal not in trusted and len(person_entries) > accounts:
-            amounts = " y ".join(_fmt(xp) for _, xp in sorted(person_entries, key=lambda e: -e[1]))
+            amounts = " y ".join(fmt_number(xp) for _, xp in sorted(person_entries, key=lambda e: -e[1]))
             problems.append((sum(xp for _, xp in person_entries),
                              f"«{escape_markdown(next(iter(person_entries.values())))}» sale {len(person_entries)} "
                              f"veces ({amounts} exp) pero aquí tiene {accounts} "
@@ -375,7 +374,7 @@ def level_progress(xp: int) -> str:
     """Barra hasta el nivel siguiente: ▰▰▰▱▱▱  120 / 300 exp (o con los emojis azules)."""
     level = level_for_xp(xp)
     current, following = total_xp_for_level(level), total_xp_for_level(level + 1)
-    return f"{progress_bar((xp - current) / (following - current))}  {_fmt(xp - current)} / {_fmt(following - current)} exp"
+    return f"{progress_bar((xp - current) / (following - current))}  {fmt_number(xp - current)} / {fmt_number(following - current)} exp"
 
 
 class NivelesCog(commands.Cog):
@@ -391,7 +390,6 @@ class NivelesCog(commands.Cog):
 
     async def cog_load(self):
         init_db()
-        monedas.init_db()
         self.reload_settings()
         cuentas.on_linked = self.on_linked
         tarjetas.register_pages("ranking", self._render_ranking)  # Flechas y «Mi puesto» del /ranking
@@ -465,7 +463,7 @@ class NivelesCog(commands.Cog):
         card.text(level_progress(xp))
         card.separator()
         rank = f"🏅 Puesto #{index + 1} de {len(people)} · " if index is not None else ""
-        card.note(f"{rank}{_fmt(xp)} de experiencia")
+        card.note(f"{rank}{fmt_number(xp)} de experiencia")
         return card
 
     async def announce_level_up(self, guild: discord.Guild, member: discord.Member, old_level: int, level: int,
@@ -581,7 +579,7 @@ class NivelesCog(commands.Cog):
             linked = f" · 🔗 {accounts} cuentas" if accounts > 1 else ""
             you = " 👈" if pos - 1 == mine else ""
             lines.append(f"{medals.get(pos, f'`{pos}.`')} {member.mention} · nivel **{level_for_xp(xp)}** · "
-                         f"{_fmt(xp)} exp{linked}{you}")
+                         f"{fmt_number(xp)} exp{linked}{you}")
 
         card = tarjetas.Card(tarjetas.RANKING)
         card.text("## 🏆 Ranking de niveles")
@@ -736,7 +734,7 @@ class NivelesCog(commands.Cog):
         await asyncio.to_thread(set_person_xp, interaction.guild_id, cuentas.group_of(interaction.guild_id, usuario.id), xp)
         await self.sync_person(interaction.guild, usuario.id, level_for_xp(xp))
         await interaction.response.send_message(
-            f"✅ {usuario.mention} tiene ahora **{_fmt(xp)}** de experiencia (nivel **{level_for_xp(xp)}**).",
+            f"✅ {usuario.mention} tiene ahora **{fmt_number(xp)}** de experiencia (nivel **{level_for_xp(xp)}**).",
             allowed_mentions=NO_MENTIONS
         )
 

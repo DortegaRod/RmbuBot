@@ -49,14 +49,11 @@ def _palabra() -> str:
 def _gremio() -> str:
     return (
         "## 📜 Gremio\n"
-        f"{cmd('perfil')} — Tu título, nivel, puesto y antigüedad, con tu inventario y tu forja (o el perfil de otra persona)\n"
-        f"{cmd('craftear')} — Tu forja: craftea plata y oro con tus monedas, o fúndelas\n"
+        f"{cmd('perfil')} — Tu título, nivel, puesto y antigüedad (o el perfil de otra persona)\n"
         f"{cmd('ranking')} — La clasificación del gremio\n"
         f"{cmd('vincular')} — Une otra cuenta tuya: vuestra experiencia se suma\n"
         f"{cmd('desvincular')} — Separa una cuenta vinculada\n"
         "-# Se gana experiencia escribiendo y estando en voz.\n"
-        f"-# En la forja, {tarjetas.emoji('cobre')} 100 de cobre hacen {tarjetas.emoji('plata')} 1 de plata y "
-        f"{tarjetas.emoji('plata')} 100 de plata, {tarjetas.emoji('oro')} 1 de oro."
     )
 
 
@@ -99,7 +96,7 @@ def _moderacion() -> str:
 SECTIONS: Dict[str, Tuple[str, str, str, Callable[[], str]]] = {
     "musica": ("🎵", "Música", "YouTube, Spotify y radios, con botones en cada canción", _music),
     "palabra": ("📊", "Palabra del día", "El Wordle en español, con rachas", _palabra),
-    "niveles": ("📜", "Gremio", "Tu perfil, nivel, monedas y el ranking del gremio", _gremio),
+    "niveles": ("📜", "Gremio", "Tu perfil, nivel y el ranking del gremio", _gremio),
     "admin": ("⚙️", "Administración", "Configuración del bot (solo admins)", _admin),
     "moderacion": ("🛡️", "Moderación", "Reglas por canal: solo vídeos, solo audios o los dos (solo admins)", _moderacion),
 }
