@@ -7,11 +7,12 @@ Ejecútalo en la Raspberry Pi con el entorno virtual del bot activado:  python d
 import importlib
 import os
 import platform
-import shutil
 import struct
 import subprocess
 import sys
 from pathlib import Path
+
+from youtube_setup import cookie_issue, find_runtime
 
 problems = []
 BITS = struct.calcsize("P") * 8
@@ -102,7 +103,7 @@ except Exception as e:
     print(f"   ⚠️  No se pudo verificar Opus: {e}")
 
 # --- YouTube: yt-dlp, EJS y Deno ---
-check("🎵 YouTube (yt-dlp + Deno)")
+check("🎵 YouTube (yt-dlp + JavaScript)")
 try:
     import yt_dlp
     print(f"   yt-dlp {yt_dlp.version.__version__}  (actualízalo a menudo: pip install -U \"yt-dlp[default]\")")
@@ -117,23 +118,15 @@ except ImportError:
     print("   ❌ Falta yt-dlp-ejs")
     problems.append('pip install -U "yt-dlp[default]"')
 
-deno_path = None
-try:
-    import deno
-    deno_path = deno.find_deno_bin()
-except Exception:
-    deno_path = shutil.which("deno")
-if deno_path:
-    try:
-        out = subprocess.run([deno_path, "--version"], capture_output=True, text=True, timeout=30)
-        print(f"   ✅ Deno: {out.stdout.splitlines()[0] if out.stdout else deno_path}")
-    except Exception as e:
-        print(f"   ⚠️  Deno encontrado en {deno_path} pero no se pudo ejecutar: {e}")
-elif BITS == 32:
-    print("   ℹ️  Deno no existe para sistemas de 32 bits. No es obligatorio: YouTube funciona sin él por ahora")
+runtimes, issues = find_runtime()
+for issue in issues:
+    print(f"   ⚠️  {issue}")
+if runtimes:
+    for name, options in runtimes.items():
+        print(f"   ✅ {name} compatible: {options['path']}")
 else:
-    print("   ❌ Deno no encontrado (YouTube irá peor o fallará)")
-    problems.append("pip install -U deno")
+    print("   ❌ No se encontró un motor JavaScript compatible con YouTube")
+    problems.append("Instala Node.js >= 22 en el PATH del bot" if BITS == 32 else "python -m pip install -U deno")
 
 cookies = ""
 try:
@@ -141,18 +134,22 @@ try:
     cookies = (dotenv_values(Path(__file__).parent / ".env").get("YOUTUBE_COOKIES") or "").strip()
 except Exception:
     pass
+cookies = os.environ.get("YOUTUBE_COOKIES", cookies).strip()
 if cookies:
     path = Path(cookies).expanduser()
     path = path if path.is_absolute() else Path(__file__).parent / path
     if not path.is_file():
         print(f"   ❌ YOUTUBE_COOKIES apunta a {path}, que no existe")
         problems.append("Revisa la ruta de YOUTUBE_COOKIES en el .env")
+    elif issue := cookie_issue(path):
+        print(f"   ⚠️  {issue}")
+        problems.append("Revisa el archivo indicado en YOUTUBE_COOKIES")
     elif not os.access(path, os.W_OK):
         print(f"   ⚠️  Cookies de YouTube en {path}, pero el bot no puede escribirlas (yt-dlp las renueva ahí)")
     else:
-        print(f"   ✅ Cookies de YouTube: {path}")
+        print(f"   ✅ Cookies de sesión detectadas en {path} (sin verificar la sesión en línea)")
 else:
-    print("   ℹ️  Sin cookies de YouTube (YOUTUBE_COOKIES). Solo hacen falta si YouTube bloquea al servidor")
+    print("   ℹ️  Sin cookies de YouTube (YOUTUBE_COOKIES). Si YouTube pide iniciar sesión, revisa .env.example")
 
 # --- FFmpeg ---
 check("🎬 FFmpeg")

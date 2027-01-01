@@ -22,6 +22,8 @@ from urllib.parse import parse_qs, urlparse
 import discord
 import yt_dlp
 
+from youtube_setup import YOUTUBE_VERIFICATION, find_runtime, youtube_error
+
 from config import MAX_QUEUE_SIZE, INACTIVITY_TIMEOUT, DEFAULT_VOLUME, EMPTY_CHANNEL_TIMEOUT, YOUTUBE_COOKIES
 
 logger = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ LOOP_QUEUE = 2     # Repetir toda la cola
 LOOP_LABELS = {LOOP_OFF: "No", LOOP_CURRENT: "🔂 Canción", LOOP_QUEUE: "🔁 Cola"}
 
 STREAM_URL_TTL = 60 * 60       # Las URLs de audio de YouTube caducan: se re-extraen pasada 1 hora
+YOUTUBE_RETRY_SECONDS = 300
 MAX_CONSECUTIVE_FAILURES = 5   # Canciones seguidas que no cargan antes de dejar de intentarlo
 FAST_FAIL_SECONDS = 2.0        # Si una pista "termina" antes de esto, FFmpeg no pudo reproducirla
 AVAILABLE_MARGIN = 0.5         # Segundos de más al esperar a que YouTube deje descargar el audio (available_at)
@@ -45,20 +48,7 @@ DURATION_TOLERANCE = 10        # Segundos de diferencia con la duración de Spot
 # CONFIGURACIÓN DE YT-DLP
 # ==========================================
 
-def _find_deno() -> Optional[str]:
-    """
-    yt-dlp necesita un motor JavaScript (Deno) para resolver los retos de YouTube.
-    Primero se busca el paquete oficial de pip (`pip install deno`), que queda fuera del PATH
-    si el bot se arranca sin activar el entorno virtual; si no está, se usa el `deno` del sistema.
-    """
-    try:
-        import deno
-        return deno.find_deno_bin()
-    except Exception:
-        return shutil.which("deno")
-
-
-DENO_PATH = _find_deno()
+JS_RUNTIMES, JS_ISSUES = find_runtime()
 
 
 class _YtdlLogger:
@@ -92,10 +82,9 @@ _BASE_YDL_OPTIONS = {
     'source_address': '0.0.0.0',  # Fuerza IPv4 (YouTube bloquea más a menudo el IPv6 de los servidores)
     'logger': _YtdlLogger(),
 }
-if DENO_PATH:
-    _BASE_YDL_OPTIONS['js_runtimes'] = {'deno': {'path': DENO_PATH}}
+if JS_RUNTIMES:
+    _BASE_YDL_OPTIONS['js_runtimes'] = JS_RUNTIMES
 if YOUTUBE_COOKIES:
-    # Las peticiones van como esa cuenta: YouTube deja de pedir la verificación de «no soy un robot».
     # yt-dlp guarda en el mismo archivo las cookies que YouTube renueva, así que tiene que poder escribirlo.
     _BASE_YDL_OPTIONS['cookiefile'] = YOUTUBE_COOKIES
 
@@ -165,6 +154,7 @@ class MusicPlayer:
         self.text_channel: Optional[discord.abc.Messageable] = None  # Donde se usó /play o /radio
         self.now_playing_message: Optional[discord.Message] = None   # Tarjeta "Sonando ahora" con botones
         self.announced_song: Optional[Song] = None
+        self.youtube_retry: Optional[asyncio.Task] = None
         self.inactivity_task: Optional[asyncio.Task] = None  # Silencio (cola vacía)
         self.empty_task: Optional[asyncio.Task] = None       # Canal de voz sin humanos
         # Seguimiento del tiempo de reproducción (para la barra de progreso de /current)
@@ -215,6 +205,12 @@ class MusicPlayer:
     def clear_queue(self):
         """Vacía la cola de reproducción por completo."""
         self.queue.clear()
+        self.cancel_retry()
+
+    def cancel_retry(self):
+        if self.youtube_retry:
+            self.youtube_retry.cancel()
+            self.youtube_retry = None
 
     def cleanup(self):
         """Cancela las tareas en segundo plano y vacía el estado (al desconectar)."""
@@ -228,7 +224,7 @@ class MusicPlayer:
                 task.cancel()
         self.inactivity_task = None
         self.empty_task = None
-        self.queue.clear()
+        self.clear_queue()
         self.current = None
 
     def mark_started(self):
@@ -265,6 +261,10 @@ class MusicPlayer:
             temp = list(self.queue)
             song = temp.pop(index)
             self.queue = deque(temp)
+            if self.youtube_retry and (not self.queue or self.queue[0].has_fresh_stream()):
+                self.cancel_retry()
+                if self.queue:
+                    asyncio.create_task(play_next(self.guild.voice_client, self))
             return song
         return None
 
@@ -435,18 +435,11 @@ def _friendly_error(error: Exception) -> str:
     """Traduce los errores habituales de yt-dlp a algo entendible en Discord."""
     text = str(error).replace("ERROR: ", "")
     low = text.lower()
-    if "sign in to confirm" in low or "not a bot" in low:
-        if not YOUTUBE_COOKIES:
-            logger.warning("🤖 YouTube pide verificar que no es un robot. Si pasa a menudo, configura "
-                           "YOUTUBE_COOKIES en el .env (ver .env.example)")
-        else:
-            logger.warning("🤖 YouTube pide verificar que no es un robot aun con cookies: puede que hayan "
-                           "caducado (se cerró la sesión de esa cuenta). Exporta unas nuevas")
-        return "YouTube está bloqueando al servidor del bot (pide verificar que no es un robot)"
+    reason = youtube_error(text)
+    if reason:
+        return reason
     if "private video" in low:
         return "el vídeo es privado"
-    if "confirm your age" in low or "age-restricted" in low or "age restricted" in low:
-        return "el vídeo tiene restricción de edad"
     if "copyright" in low:
         return "el vídeo está bloqueado por derechos de autor"
     if "unviewable" in low:
@@ -606,6 +599,12 @@ def _explain_playback_failure(ffmpeg_text: str, error, connected: bool) -> str:
     return "sin detalles, revisa el log del bot"
 
 
+async def _retry_youtube(voice_client, player):
+    await asyncio.sleep(YOUTUBE_RETRY_SECONDS)
+    if player.youtube_retry is asyncio.current_task():
+        await play_next(voice_client, player)
+
+
 async def play_next(voice_client: discord.VoiceClient, player: MusicPlayer):
     """
     Motor de reproducción. Obtiene la siguiente canción, extrae el flujo de audio
@@ -613,6 +612,11 @@ async def play_next(voice_client: discord.VoiceClient, player: MusicPlayer):
     Si una canción no carga, se avisa y se pasa a la siguiente (sin repetirla en bucle).
     """
     async with player.lock:
+        retrying = player.youtube_retry is asyncio.current_task()
+        if player.youtube_retry:
+            if not retrying:
+                return
+            player.youtube_retry = None
         if player.inactivity_task:
             player.inactivity_task.cancel()
             player.inactivity_task = None
@@ -639,6 +643,21 @@ async def play_next(voice_client: discord.VoiceClient, player: MusicPlayer):
 
             player.current = song
             error = await _prepare_stream(song)
+            if not _is_active(voice_client, player):
+                return
+            if error == YOUTUBE_VERIFICATION:
+                player.current = None
+                player.queue.appendleft(song)
+                player.youtube_retry = asyncio.create_task(_retry_youtube(voice_client, player))
+                if not retrying:
+                    await music_manager.notify('on_player_end', player)
+                    await music_manager.notify(
+                        'on_track_error', player, None,
+                        f"YouTube pide verificación. Conservo la cola y volveré a intentarlo cada "
+                        f"{YOUTUBE_RETRY_SECONDS // 60} minutos. Usa /skip para saltar la pista o /stop para cancelar."
+                    )
+                return
+            retrying = False
 
             if error is None:
                 await _wait_until_available(song)
@@ -795,13 +814,12 @@ def log_dependency_status():
         logger.warning("⚠️ Falta yt-dlp-ejs para YouTube: pip install -U \"yt-dlp[default]\"")
     if YOUTUBE_COOKIES:
         logger.info(f"🍪 YouTube con las cookies de {YOUTUBE_COOKIES}")
-    if DENO_PATH:
-        logger.info(f"🦕 Deno para YouTube: {DENO_PATH}")
-    elif bits == 32:
-        logger.info("ℹ️ Sistema de 32 bits: Deno no existe para él. YouTube funciona sin él por ahora; "
-                    "si algún día empieza a fallar, la solución es pasar a un sistema de 64 bits.")
+    for issue in JS_ISSUES:
+        logger.warning(issue)
+    if JS_RUNTIMES:
+        logger.info("Motor JavaScript de YouTube: %s", JS_RUNTIMES)
     else:
-        logger.warning("⚠️ Deno no encontrado: YouTube puede fallar o dar peor calidad. Instálalo: pip install -U deno")
+        logger.warning("Falta un motor compatible para YouTube. Instala Deno >= 2.3 o Node.js >= 22.")
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         logger.error("❌ FFmpeg no encontrado: la música no funcionará (Raspberry Pi OS: sudo apt install ffmpeg)")

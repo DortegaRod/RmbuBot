@@ -193,6 +193,8 @@ def request_skip(guild: discord.Guild) -> Optional[Song]:
     """Salta la canción actual (aunque el bucle sea de canción). Devuelve la saltada, o None."""
     voice_client = guild.voice_client
     player = music_manager.peek(guild.id)
+    if voice_client and player and player.youtube_retry:
+        return player.remove_at(0)
     if voice_client is None or player is None or not (voice_client.is_playing() or voice_client.is_paused()):
         return None
     skipped = player.current
@@ -293,11 +295,13 @@ def build_card(player: MusicPlayer, song: Song) -> tarjetas.Card:
     return card
 
 
-def build_log_card(song: Song) -> tarjetas.Card:
+def build_log_card(song: Song, waiting: bool = False) -> tarjetas.Card:
     """Cómo se queda la tarjeta de una canción cuando ya ha sonado: como registro, en gris y sin botones."""
     card = tarjetas.Card(tarjetas.PLAYED)
     details = " · ".join(filter(None, [_length(song), _requested_by(song)]))
     head = "📻 Sonó" if song.is_radio else "🎶 Sonó"
+    if waiting:
+        head = "⏳ En espera"
     card.section(f"### {head}\n{_title_line(song)}\n{details}", song.thumbnail, song.title[:200])
     return card
 
@@ -371,6 +375,8 @@ def build_queue_card(player: MusicPlayer, owner_id: int, page: Union[int, str]) 
     page = tarjetas.clamp_page(page, pages)
     card = tarjetas.Card(tarjetas.QUEUE)
     card.text("## 🎵 Cola de reproducción")
+    if player.youtube_retry:
+        card.text("⏳ Esperando la verificación de YouTube. Reintento automático pendiente.")
     current = player.current
     if current is not None:
         if current.is_radio or not current.duration:
@@ -464,7 +470,8 @@ async def retire_now_playing(player: MusicPlayer):
     _last_action.pop(player.guild.id, None)
     if message is not None and song is not None:
         try:
-            await message.edit(view=build_log_card(song), allowed_mentions=NO_MENTIONS)
+            waiting = bool(player.youtube_retry and player.queue and player.queue[0] is song)
+            await message.edit(view=build_log_card(song, waiting), allowed_mentions=NO_MENTIONS)
         except discord.HTTPException:
             pass  # La habían borrado
 

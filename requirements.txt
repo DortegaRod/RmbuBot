@@ -12,3 +12,4 @@ tzdata>=2024.1
 # Deno NO está en esta lista porque no existe para sistemas de 32 bits (p. ej. Raspberry Pi OS de 32 bits):
 # su instalación fallaría y con ella todo el pip install. En sistemas de 64 bits instálalo aparte (recomendado):
 #   pip install -U deno
+# También se admite Node.js >= 22 en el PATH del bot, por ejemplo en sistemas sin Deno.

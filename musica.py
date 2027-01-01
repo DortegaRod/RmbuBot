@@ -94,6 +94,11 @@ class MusicaCog(commands.Cog):
         await interaction.response.defer()
         search = spotify.fetch_songs if spotify.is_spotify(busqueda) else search_youtube
         existing = music_manager.peek(interaction.guild_id)
+        if existing and existing.youtube_retry and search is search_youtube:
+            return await interaction.followup.send(
+                "⏳ YouTube pide verificación. La cola se conserva y el bot reintentará automáticamente.",
+                ephemeral=True,
+            )
         try:
             songs = await search(busqueda, limit=existing.free_slots() if existing else MAX_QUEUE_SIZE)
         except SearchError as e:
