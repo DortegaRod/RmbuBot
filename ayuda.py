@@ -79,7 +79,6 @@ def _admin() -> str:
         f"{cmd('niveles-importar')} — Importa la clasificación de Amari\n"
         f"{cmd('vincular-cuentas')} — Vincula cuentas de una persona sin pedirle confirmación\n"
         f"{cmd('evento-voz')} — Evento de Discord automático cuando alguien con un rol entra en un canal de voz\n"
-        f"{cmd('setup-eventos')} — Canal donde se avisa con el enlace cuando empieza un evento\n"
         f"{cmd('setup-jugar')} — Canal y roles de juegos a los que se puede convocar con /jugar\n"
         f"{cmd('titulos')} — Qué roles salen como título en el perfil\n"
         f"{cmd('clips')} — Canales con el top de clips más votados, siempre como último mensaje\n"
