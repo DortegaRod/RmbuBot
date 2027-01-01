@@ -173,6 +173,51 @@ class JugarTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(len(call.args[0]) <= 2000 for call in self.channel.send.await_args_list))
         self.assertEqual(sum(call.args[0].count("<@") for call in self.channel.send.await_args_list), 201)
 
+    # ---------- /setup-jugar ----------
+
+    def set_roles(self, *roles):
+        """Pone en el servidor roles (id, nombre, se puede mencionar, es de un bot), además de @everyone."""
+        made = [Mock(id=GUILD, mentionable=True, managed=False, is_default=Mock(return_value=True))]
+        for role_id, name, mentionable, managed in roles:
+            role = Mock(id=role_id, mention=f"<@&{role_id}>", mentionable=mentionable, managed=managed)
+            role.name = name
+            role.is_default.return_value = False
+            made.append(role)
+        self.guild.roles = made
+        self.guild.get_role.side_effect = {role.id: role for role in made}.get
+
+    def menus(self):
+        card = jugar.config_card(self.guild)
+        card.to_components()
+        return [item for item in card.walk_children() if isinstance(item, jugar.GameRolesSelect)]
+
+    async def test_menu_offers_only_pingable_roles(self):
+        self.set_roles((10, "LEYENDA", False, False), (11, "SCP", True, False), (12, "LETHAL", True, False),
+                       (13, "Bot", True, True), (ROLE, "Valorant", False, False))
+        [menu] = self.menus()
+        # Valorant no se puede mencionar, pero ya estaba elegido: sale para poder quitarlo
+        self.assertEqual([(option.label, option.default) for option in menu.options],
+                         [("LETHAL", False), ("SCP", False), ("Valorant", True)])
+
+    async def test_each_menu_keeps_the_choices_of_the_others(self):
+        self.set_roles(*((100 + i, f"Juego {i:02}", True, False) for i in range(30)))
+        jugar.set_role_ids(GUILD, [100, 128])
+        first, second = self.menus()
+        self.assertEqual((len(first.options), len(second.options)), (25, 5))
+        interaction = self.interaction(admin=True)
+        first._values = ["101", "102"]
+        await first.callback(interaction)
+        interaction.response.edit_message.assert_awaited_once()
+        self.assertEqual(sorted(jugar.get_role_ids(GUILD)), [101, 102, 128])
+        second = self.menus()[1]
+        second._values = []
+        await second.callback(self.interaction(admin=True))
+        self.assertEqual(sorted(jugar.get_role_ids(GUILD)), [101, 102])
+
+    async def test_config_without_pingable_roles(self):
+        self.set_roles((10, "LEYENDA", False, False))
+        self.assertEqual(self.menus(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ import time as clock
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Set, Union
 
 import discord
 from discord import app_commands, ui
@@ -37,7 +37,7 @@ CLOSE_AFTER = 3 * 60 * 60  # Cuánto sigue abierta la votación después de la h
 REMIND_GRACE = 30 * 60     # Si el bot estaba apagado a la hora y vuelve más tarde que esto, ya no avisa
 MAX_SHOWN = 40             # Personas que se enseñan en cada opción (la tarjeta admite 4000 caracteres)
 MENTIONS_PER_MESSAGE = 80  # Menciones que caben en un mensaje normal (2000 caracteres)
-MAX_ROLES = 25             # Lo que admite un menú de Discord
+MENU_SIZE = 25             # Opciones que admite un menú de Discord
 
 YES, MAYBE, NO = "si", "puede", "no"
 # Voto -> (emoji, texto, estilo del botón)
@@ -389,12 +389,22 @@ def game_roles(guild: discord.Guild) -> List[discord.Role]:
     return sorted((role for role in roles if role is not None), key=lambda role: role.name.casefold())
 
 
+def selectable_roles(guild: discord.Guild) -> List[discord.Role]:
+    """
+    Los roles que se ofrecen en el menú, por orden alfabético: los que cualquiera puede mencionar (así son los de
+    juegos; los de rango o de permisos, no) y los ya elegidos, para poder quitarlos aunque dejen de serlo.
+    """
+    chosen = set(get_role_ids(guild.id))
+    return sorted((role for role in guild.roles if not (role.is_default() or role.managed)
+                   and (role.mentionable or role.id in chosen)), key=lambda role: role.name.casefold())
+
+
 def will_ping(role: discord.Role, channel: discord.abc.GuildChannel) -> bool:
     """True si la mención del bot a ese rol en ese canal avisa de verdad a su gente."""
     return role.mentionable or channel.permissions_for(role.guild.me).mention_everyone
 
 
-def config_card(guild: discord.Guild, warning: str = "") -> tarjetas.Card:
+def config_card(guild: discord.Guild) -> tarjetas.Card:
     """La configuración, con el menú para elegir los roles de juegos."""
     channel_id = get_channel_id(guild.id)
     channel = guild.get_channel(channel_id) if channel_id else None
@@ -406,33 +416,43 @@ def config_card(guild: discord.Guild, warning: str = "") -> tarjetas.Card:
               + (" ".join(role.mention for role in roles) or "ninguno todavía"))
     silent = [role for role in roles if channel and not will_ping(role, channel)]
     if silent:
-        warning += ("\n⚠️ La mención **no avisaría** a " + " ".join(role.mention for role in silent)
-                    + ": dale al bot el permiso «Mencionar @everyone, @here y todos los roles» en el canal, o activa en "
-                      "cada rol «Permitir que cualquiera @mencione este rol».")
-    if warning:
-        card.text(warning.strip())
+        card.text("⚠️ La mención **no avisaría** a " + " ".join(role.mention for role in silent)
+                  + ": dale al bot el permiso «Mencionar @everyone, @here y todos los roles» en el canal, o activa en "
+                    "cada rol «Permitir que cualquiera @mencione este rol».")
     card.separator()
-    card.buttons(GameRolesSelect(roles))
-    card.note("Los roles marcados en el menú son a los que se puede convocar.")
+    options = selectable_roles(guild)
+    chosen = {role.id for role in roles}
+    for start in range(0, len(options), MENU_SIZE):  # Un menú por cada 25 roles
+        card.buttons(GameRolesSelect(options[start:start + MENU_SIZE], chosen))
+    card.note(("Marca en el menú los roles a los que se puede convocar." if options
+               else "No hay ningún rol que se pueda mencionar.")
+              + "\n¿Falta alguno? Actívale «Permitir que cualquiera @mencione este rol» en los ajustes del servidor y "
+                "repite el comando.")
     return card
 
 
-class GameRolesSelect(ui.RoleSelect):
-    """Menú con los roles de juegos ya marcados: lo que se deje marcado es lo que vale."""
+class GameRolesSelect(ui.Select):
+    """
+    Menú con roles que se pueden mencionar, con los de juegos ya marcados: lo que se deje marcado es lo que vale.
+    No es el menú de roles de Discord porque ese enseña todos los del servidor y no se puede filtrar.
+    """
 
-    def __init__(self, roles: List[discord.Role]):
-        super().__init__(placeholder="Elige los roles de juegos", min_values=0, max_values=MAX_ROLES,
-                         default_values=roles[:MAX_ROLES])
+    def __init__(self, roles: List[discord.Role], chosen: Set[int]):
+        super().__init__(
+            placeholder=f"Elige los roles de juegos ({roles[0].name[:30]} … {roles[-1].name[:30]})",
+            min_values=0, max_values=len(roles),
+            options=[discord.SelectOption(label=role.name, value=str(role.id), default=role.id in chosen)
+                     for role in roles]
+        )
 
     async def callback(self, interaction: discord.Interaction):
         await tarjetas.run_safely(interaction, self._save)
 
     async def _save(self, interaction: discord.Interaction):
-        valid = [role for role in self.values if not (role.is_default() or role.managed)]
-        set_role_ids(interaction.guild_id, [role.id for role in valid])
-        warning = ("" if len(valid) == len(self.values)
-                   else "⚠️ No valen ni @everyone ni los roles propios de un bot o de Discord: los he quitado.")
-        await tarjetas.update(interaction, config_card(interaction.guild, warning))
+        shown = {int(option.value) for option in self.options}
+        others = [role_id for role_id in get_role_ids(interaction.guild_id) if role_id not in shown]  # De otros menús
+        set_role_ids(interaction.guild_id, others + [int(value) for value in self.values])
+        await tarjetas.update(interaction, config_card(interaction.guild))
 
 
 # ==========================================
