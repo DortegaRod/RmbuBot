@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import pokemon_datos as datos
+from pokemon_emojis import emoji
 
 logger = logging.getLogger(__name__)
 
@@ -129,14 +130,14 @@ async def advance(simulator: Simulator, battle: dict, choice: Optional[str] = No
 # ==========================================
 
 SIDE_EMOJIS = {"p1": "🔵", "p2": "🔴"}
-STATUS = {"par": ("⚡", "se ha paralizado"), "slp": ("💤", "se ha dormido"), "frz": ("🧊", "se ha congelado"),
-          "brn": ("🔥", "se ha quemado"), "psn": ("☠️", "se ha envenenado"), "tox": ("☠️", "está gravemente envenenado")}
+STATUS = {"par": "se ha paralizado", "slp": "se ha dormido", "frz": "se ha congelado", "brn": "se ha quemado",
+          "psn": "se ha envenenado", "tox": "está gravemente envenenado"}
 CURED = {"par": "ya no está paralizado", "slp": "se ha despertado", "frz": "se ha descongelado",
          "brn": "ya no está quemado", "psn": "ya no está envenenado", "tox": "ya no está envenenado",
          "confusion": "ya no está confuso"}
 STATS = {"atk": "el ataque", "def": "la defensa", "spa": "el ataque especial", "spd": "la defensa especial",
          "spe": "la velocidad", "accuracy": "la precisión", "evasion": "la evasión"}
-CANT = {"par": "⚡ {} está paralizado y no puede moverse", "slp": "💤 {} está dormido", "frz": "🧊 {} está congelado",
+CANT = {"par": "{} está paralizado y no puede moverse", "slp": "{} está dormido", "frz": "{} está congelado",
         "flinch": "😖 {} retrocede", "recharge": "😮‍💨 {} tiene que recuperar fuerzas"}
 EFFECTS = {  # Lo que Showdown nombra y no es un movimiento, una habilidad ni un objeto del juego
     "confusion": "confusión", "recoil": "retroceso", "drain": "drenaje", "psn": "veneno", "tox": "veneno",
@@ -216,11 +217,12 @@ def narrate(lines: List[str], sides: Optional[List[List[dict]]] = None) -> List[
             story.append(f"{who(first)} sale a combatir")
         elif event == "faint":
             attack = None
-            story.append(f"💀 {who(first)} se ha debilitado")
+            story.append(f"{emoji('estado_fnt')} {who(first)} se ha debilitado")
         elif event == "cant":
             attack = None
             reason = _plain_id(args[1].rpartition(": ")[2])
-            story.append(CANT[reason].format(who(first)) if reason in CANT
+            icon = f"{emoji(f'estado_{reason}')} " if reason in STATUS else ""
+            story.append(icon + CANT[reason].format(who(first)) if reason in CANT
                          else f"🚫 {who(first)} no puede atacar ({effect_name(args[1])})")
         elif event in ("-damage", "-heal", "-sethp"):
             now = _percent(args[1])
@@ -233,8 +235,7 @@ def narrate(lines: List[str], sides: Optional[List[List[dict]]] = None) -> List[
                 story.append(f"-# {who(first)} {amount}{source}")
         elif event == "-status":
             if args[1] in STATUS:
-                emoji, text = STATUS[args[1]]
-                story.append(f"{emoji} {who(first)} {text}{source}")
+                story.append(f"{emoji('estado_' + args[1])} {who(first)} {STATUS[args[1]]}{source}")
         elif event == "-curestatus":
             if args[1] in CURED and "silent" not in extra:
                 story.append(f"✨ {who(first)} {CURED[args[1]]}")
@@ -297,10 +298,10 @@ def narrate(lines: List[str], sides: Optional[List[List[dict]]] = None) -> List[
         elif event == "-ability":
             story.append(f"🧬 {who(first)}: habilidad **{effect_name('ability: ' + args[1])}**")
         elif event == "-item":
-            story.append(f"🎒 {who(first)} tiene **{effect_name('item: ' + args[1])}**{source}")
+            story.append(f"{emoji('obj_' + _plain_id(args[1]), '🎒')} {who(first)} tiene **{effect_name('item: ' + args[1])}**{source}")
         elif event == "-enditem":
             verb = "se come" if "eat" in extra else "pierde" if extra.get("from") else "gasta"
-            story.append(f"🎒 {who(first)} {verb} **{effect_name('item: ' + args[1])}**")
+            story.append(f"{emoji('obj_' + _plain_id(args[1]), '🎒')} {who(first)} {verb} **{effect_name('item: ' + args[1])}**")
         elif event in ("-transform", "-formechange", "detailschange"):
             story.append(f"🎭 {who(first)} cambia de forma")
         elif event == "-prepare":

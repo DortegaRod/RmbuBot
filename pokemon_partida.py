@@ -19,6 +19,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 import db
 import pokemon_datos as datos
 from pokemon_datos import GYMS, MAX_TEAM, MOVES, REGIONS, SPECIES, ZONES
+from pokemon_emojis import emoji
 
 HOUR = 3600
 EXPLORE_COOLDOWN = 3 * HOUR
@@ -43,7 +44,7 @@ FIND_CHANCE = 0.35        # De encontrar algo al ganar explorando
 # ==========================================
 
 class Item(NamedTuple):
-    emoji: str
+    emoji: str  # El de respaldo: para enseñarlo, item_emoji()
     name: str
     description: str
     price: Optional[int]  # None = no se vende
@@ -86,11 +87,19 @@ def held_items(group: str) -> List[str]:
     return sorted((key for key in datos.ITEMS if held_group(key) == group), key=lambda key: datos.ITEMS[key]["n"])
 
 
+def item_emoji(item_id: str) -> str:
+    """El de cualquier objeto; sin imagen propia, los equipables usan el de su grupo."""
+    return emoji(f"obj_{item_id}", ITEMS[item_id].emoji if item_id in ITEMS else HELD_GROUPS[held_group(item_id)][0])
+
+
+def medal_emoji(generation: int, number: int, fallback: str) -> str:
+    """La medalla de un líder (del 1 al 8) de una región."""
+    return emoji(f"medalla_{generation}_{number}", fallback)
+
+
 def item_label(item_id: str) -> Tuple[str, str]:
     """(emoji, nombre) de cualquier objeto."""
-    if item_id in ITEMS:
-        return ITEMS[item_id].emoji, ITEMS[item_id].name
-    return HELD_GROUPS[held_group(item_id)][0], datos.ITEMS[item_id]["n"]
+    return item_emoji(item_id), ITEMS[item_id].name if item_id in ITEMS else datos.ITEMS[item_id]["n"]
 
 
 def item_price(item_id: str) -> Tuple[Optional[int], int]:
@@ -329,11 +338,11 @@ def explore(player: Player, zone: str, now: float, rng: random.Random) -> Encoun
     if rng.random() < TRAINER_CHANCE:
         count = 1 if player.badges < 2 else 2 if player.badges < 6 else 3
         foes = datos.trainer_team(player.region, place.types, high, count, rng)
-        info.update(kind="trainer", title=f"{place.emoji} Entrenador · {place.name}")
+        info.update(kind="trainer", title=f"{datos.zone_emoji(zone)} Entrenador · {place.name}")
     else:
         level = rng.randint(low, high)
         foes = [datos.create(datos.random_species(player.region, place.types, level, rng), level, rng)]
-        info.update(kind="wild", title=f"{place.emoji} {datos.name(foes[0])} salvaje",
+        info.update(kind="wild", title=f"{datos.zone_emoji(zone)} {datos.name(foes[0])} salvaje",
                     known=player.has_caught(foes[0]["sp"]))
     for foe in foes:
         player.see(foe["sp"])
@@ -351,10 +360,11 @@ def challenge(player: Player, now: float) -> Encounter:
     if progress["med"] < GYMS:
         leader = region.leaders[progress["med"]]
         foes = datos.gym_team(player.region, progress["med"], progress["rank"])
-        info.update(kind="gym", title=f"🏛️ {leader.name} · {datos.type_label(leader.type)}")
+        medal = medal_emoji(player.region, progress["med"] + 1, "🏛️")
+        info.update(kind="gym", title=f"{medal} {leader.name} · {datos.type_label(leader.type)}")
     else:
         foes = datos.champion_team(player.region, progress["rank"])
-        info.update(kind="champion", title=f"👑 {region.champion} · Liga de {region.name}")
+        info.update(kind="champion", title=f"{emoji('menu_liga')} {region.champion} · Liga de {region.name}")
     for foe in foes:
         player.see(foe["sp"])
     return Encounter(team, foes, True, dict(info, foes=foes))
@@ -415,7 +425,7 @@ def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, re
         result.lines.append(line)
         if datos.evolutions(mon):
             result.evolve.append(mon_id)
-            result.lines.append(f"🌟 ¡**{datos.name(mon)}** puede evolucionar!")
+            result.lines.append(f"{emoji('menu_evolucionar')} ¡**{datos.name(mon)}** puede evolucionar!")
 
 
 def _find_something(player: Player, rng: random.Random, result: Result):
@@ -427,8 +437,8 @@ def _find_something(player: Player, rng: random.Random, result: Result):
         found = rng.choice([key for key in datos.ITEMS if item_price(key)[1] <= player.badges + 1])
     amount = 3 if found == "poke" else 2 if found == "super" else 1
     player.give(found, amount)
-    emoji, label = item_label(found)
-    result.lines.append(f"{emoji} Has encontrado: **{label}**" + (f" ×{amount}" if amount > 1 else ""))
+    icon, label = item_label(found)
+    result.lines.append(f"{icon} Has encontrado: **{label}**" + (f" ×{amount}" if amount > 1 else ""))
 
 
 def _earn(player: Player, amount: int, result: Result):
@@ -457,23 +467,24 @@ def finish_battle(player: Player, rng: random.Random) -> Result:
     elif info["kind"] == "gym":
         leader = region.leaders[progress["med"]]
         _earn(player, 1000 + 150 * level, result)
+        medal = medal_emoji(player.region, progress["med"] + 1, "🏅")
         progress["med"] += 1
-        result.lines.insert(0, f"🏅 **{leader.name}** te entrega: **{leader.badge}**")
-        result.news.append(f"🏅 {{}} ha vencido a **{leader.name}** y consigue: **{leader.badge}** "
+        result.lines.insert(0, f"{medal} **{leader.name}** te entrega: **{leader.badge}**")
+        result.news.append(f"{medal} {{}} ha vencido a **{leader.name}** y consigue: **{leader.badge}** "
                            f"({region.name}, {progress['med']}/{GYMS})")
         unlocked = [item.name for item in ITEMS.values() if item.badges == player.badges]
         unlocked += [name for _, name, _, badges in HELD_GROUPS.values() if badges == player.badges]
         if unlocked:
-            result.lines.append(f"🛒 Nuevo en la tienda: {', '.join(unlocked)}")
+            result.lines.append(f"{emoji('menu_tienda')} Nuevo en la tienda: {', '.join(unlocked)}")
     else:
         first = not progress["champ"]
         _earn(player, (1000 + 300 * level) if first else 100 * level, result)
         if first:
             progress["champ"] = 1
             player.give("master")
-            result.lines.insert(0, f"👑 ¡Has ganado la Liga de **{region.name}**! Te llevas una **Master Ball** "
+            result.lines.insert(0, f"{emoji('menu_liga')} ¡Has ganado la Liga de **{region.name}**! Te llevas una **Master Ball** "
                                    "y ya puedes viajar a otra región.")
-            result.news.append(f"👑 ¡{{}} ha vencido a **{region.champion}** y gana la Liga de **{region.name}**!")
+            result.news.append(f"{emoji('menu_liga')} ¡{{}} ha vencido a **{region.champion}** y gana la Liga de **{region.name}**!")
     if info["kind"] in ("wild", "trainer") and rng.random() < FIND_CHANCE:
         _find_something(player, rng, result)
     return result
@@ -498,9 +509,9 @@ def throw_ball(player: Player, ball: str, rng: random.Random) -> Result:
     new = not player.has_caught(mon["sp"])
     in_team = player.add(mon)
     result = Result(True, [f"🎉 ¡Has capturado a **{name}** (nivel {mon['lv']})!",
-                           "➕ Se une a tu equipo." if in_team else "📦 Va al PC, porque tu equipo está completo."])
+                           "➕ Se une a tu equipo." if in_team else f"{emoji('menu_pc')} Va al PC, porque tu equipo está completo."])
     if new:
-        result.lines.append("📕 Nuevo en la Pokédex.")
+        result.lines.append(f"{emoji('menu_pokedex')} Nuevo en la Pokédex.")
     if mon["sh"] or SPECIES[mon["sp"]]["l"]:
         kind = "legendario variocolor" if mon["sh"] and SPECIES[mon["sp"]]["l"] else "variocolor" if mon["sh"] else "legendario"
         result.news.append(f"{'✨' if mon['sh'] else '🌠'} ¡{{}} ha capturado a **{name}**, un Pokémon {kind}!")
@@ -624,7 +635,7 @@ def train_nature(player: Player, mon: dict, nature_id: str, now: float):
     if nature_id not in datos.NATURES or nature_id == mon["na"]:
         raise GameError("Elige una naturaleza distinta de la que tiene.")
     if not player.count("menta"):
-        raise GameError("Necesitas una **Menta** 🌱 para cambiar la naturaleza.")
+        raise GameError(f"Necesitas una **Menta** {item_emoji('menta')} para cambiar la naturaleza.")
     _start_training(player, mon, now, "na", nature_id)
     player.take("menta")
 
@@ -681,7 +692,7 @@ def evolve(player: Player, mon: dict, species_id: int) -> str:
     before = datos.name(mon)
     datos.evolve(mon, species_id)
     player.see(species_id, caught=True)
-    return f"🌟 ¡**{before}** ha evolucionado a **{datos.name(mon)}**!"
+    return f"{emoji('menu_evolucionar')} ¡**{before}** ha evolucionado a **{datos.name(mon)}**!"
 
 
 def buy(player: Player, item_id: str, amount: int = 1):

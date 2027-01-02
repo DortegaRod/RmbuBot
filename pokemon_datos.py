@@ -13,9 +13,12 @@ import functools
 import json
 import logging
 import random
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
+
+from pokemon_emojis import emoji
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,11 @@ ITEMS: Dict[str, dict] = {}
 CHART: List[List[int]] = []         # Tabla de tipos: CHART[atacante - 1][defensor - 1], en %
 PRE_EVOLUTION: Dict[int, Tuple[int, int]] = {}  # Especie -> (de quién viene, a qué nivel)
 BY_NAME: Dict[str, int] = {}
+
+
+def _plain(text: str) -> str:
+    """«Eléctrico» -> electrico, como en los nombres de los emojis."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
 def load() -> bool:
@@ -80,6 +88,10 @@ class Zone(NamedTuple):
     emoji: str
     name: str
     types: Tuple[int, ...]
+
+
+def zone_emoji(key: str) -> str:
+    return emoji(f"zona_{key}", ZONES[key].emoji)
 
 
 ZONES: Dict[str, Zone] = {
@@ -233,7 +245,7 @@ def wild_levels(rank: int, medals: int) -> Tuple[int, int]:
 
 STAT_NAMES = ("PS", "Ataque", "Defensa", "At. Esp.", "Def. Esp.", "Velocidad")
 STAT_IDS = ("hp", "atk", "def", "spa", "spd", "spe")  # Como las llama Showdown
-GENDER_EMOJIS = {"M": " ♂", "F": " ♀", "N": ""}
+GENDER_EMOJIS = {"M": "macho", "F": "hembra"}
 
 # Lo que los rivales no usan: depende de una situación concreta o les perjudica más que ayudarles
 BAD_MOVES = frozenset("""selfdestruct explosion mistyexplosion dreameater lastresort focuspunch snore belch fling hyperbeam
@@ -264,12 +276,21 @@ def name(mon: dict) -> str:
     return SPECIES[mon["sp"]]["n"] + (" ✨" if mon.get("sh") else "")
 
 
+def gender(mon: dict) -> str:
+    """Su símbolo, con un espacio delante (nada si no tiene género)."""
+    return f" {emoji(GENDER_EMOJIS[mon['ge']])}" if mon["ge"] in GENDER_EMOJIS else ""
+
+
+def type_emoji(type_id: int) -> str:
+    return emoji(f"tipo_{_plain(TYPES[type_id - 1])}", TYPE_EMOJIS[type_id - 1])
+
+
 def type_label(type_id: int) -> str:
-    return f"{TYPE_EMOJIS[type_id - 1]} {TYPES[type_id - 1]}"
+    return f"{type_emoji(type_id)} {TYPES[type_id - 1]}"
 
 
 def type_emojis(species_id: int) -> str:
-    return "".join(TYPE_EMOJIS[type_id - 1] for type_id in SPECIES[species_id]["t"])
+    return "".join(map(type_emoji, SPECIES[species_id]["t"]))
 
 
 def effectiveness(move_type: int, types: Iterable[int]) -> float:

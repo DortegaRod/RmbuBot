@@ -13,6 +13,7 @@ import discord
 import db
 import pokemon
 import pokemon_datos as datos
+import pokemon_emojis
 import pokemon_partida as partida
 import pokemon_showdown as showdown
 
@@ -42,6 +43,9 @@ def controls(card) -> list:
             if item["type"] in (2, 3):
                 assert len(item["custom_id"]) <= 100
                 assert len(item.get("label") or "") <= pokemon.MAX_LABEL
+                for plain in [item.get("label"), item.get("placeholder")] + [
+                        o.get(part) for o in item.get("options", []) for part in ("label", "description")]:
+                    assert "<:" not in (plain or ""), f"ahí Discord no dibuja los emojis propios: {plain}"
                 ids.append(item["custom_id"])
                 found.append(item)
             if item["type"] == 11:
@@ -278,11 +282,73 @@ class NarratorTests(unittest.TestCase):
             "-# 🔵 **Garchomp** +6\u00a0% (Restos)", "🔥 🔴 **Onix** se ha quemado", "💀 🔴 **Onix** se ha debilitado"])
 
 
+def upload(name: str) -> str:
+    return f"<:{name}:{10 ** 18 + sum(map(ord, name))}>"
+
+
+OWN_EMOJIS = {path.stem[3:]: upload(path.stem) for path in pokemon_emojis.FOLDER.glob("pk_*.png")}
+
+
+class EmojiTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        patcher = patch.object(pokemon_emojis, "_found", {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_every_image_exists(self):
+        """Hay una imagen para todo lo que se pide, y ninguna que no se use."""
+        names = set(pokemon_emojis.FALLBACKS) | set(pokemon_emojis._BAR_PARTS) | set(pokemon.CATEGORY_EMOJIS.values())
+        names |= {f"tipo_{datos._plain(name)}" for name in datos.TYPES} | {f"zona_{key}" for key in datos.ZONES}
+        names |= {f"obj_{key}" for key in list(partida.ITEMS) + list(datos.ITEMS)}
+        names |= {f"medalla_{generation}_{number}" for generation in datos.REGIONS for number in range(1, datos.GYMS + 1)}
+        self.assertEqual(names, set(OWN_EMOJIS))
+        for path in pokemon_emojis.FOLDER.glob("*.png"):
+            self.assertRegex(path.stem, r"^\w{2,32}$")
+            self.assertLess(path.stat().st_size, 256 * 1024)
+
+    def test_health_bar(self):
+        self.assertEqual(pokemon_emojis.health_bar(100), "🟩" * 8)
+        self.assertEqual(pokemon_emojis.health_bar(1), "🟥" + "⬛" * 7)
+        pokemon_emojis._found.update({name: f"{name} " for name in OWN_EMOJIS})
+        self.assertEqual(pokemon_emojis.health_bar(100).split(), ["ps_inicio"] + ["ps_verde"] * 6 + ["ps_verde_fin"])
+        self.assertEqual(pokemon_emojis.health_bar(50).split(),
+                         ["ps_inicio"] + ["ps_amarilla"] * 3 + ["ps_amarilla_media"] + ["ps_vacia"] * 2 + ["ps_vacia_fin"])
+        self.assertEqual(pokemon_emojis.health_bar(0.1).split()[1:3], ["ps_roja_media", "ps_vacia"])
+        self.assertEqual(pokemon_emojis.health_bar(0).split()[1:], ["ps_vacia"] * 6 + ["ps_vacia_fin"])
+        del pokemon_emojis._found["ps_roja"]
+        self.assertEqual(pokemon_emojis.health_bar(100), "🟩" * 8)
+
+    async def test_only_missing_ones_are_uploaded(self):
+        class Emoji(str):
+            name = property(lambda self: self.split(":")[1])
+
+        client = Mock(fetch_application_emojis=AsyncMock(return_value=[Emoji(upload("pk_tipo_fuego")), Emoji(upload("otro"))]),
+                      create_application_emoji=AsyncMock(side_effect=lambda name, image: Emoji(upload(name))))
+        with self.assertLogs(pokemon_emojis.logger):
+            await pokemon_emojis.sync(client)
+        self.assertEqual(client.create_application_emoji.await_count, len(OWN_EMOJIS) - 1)
+        self.assertEqual(pokemon_emojis._found, OWN_EMOJIS)
+        self.assertEqual(datos.type_emoji(datos.FUEGO), upload("pk_tipo_fuego"))
+
+    async def test_failed_uploads_fall_back(self):
+        error = discord.HTTPException(Mock(status=400, reason="Bad Request"), "límite")
+        client = Mock(fetch_application_emojis=AsyncMock(return_value=[]), create_application_emoji=AsyncMock(side_effect=error))
+        with self.assertLogs(pokemon_emojis.logger):
+            await pokemon_emojis.sync(client)
+        self.assertEqual(client.create_application_emoji.await_count, pokemon_emojis.MAX_FAILURES)
+        self.assertEqual(datos.type_emoji(datos.FUEGO), "🔥")
+
+
 class CogTests(unittest.IsolatedAsyncioTestCase):
+    emojis: dict = {}
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         patcher = patch.object(db, "DB_PATH", Path(folder.name) / "test.db")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(pokemon_emojis, "_found", self.emojis)
         patcher.start()
         self.addCleanup(patcher.stop)
         partida.init_db()
@@ -499,6 +565,30 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
         await self.press("quitmenu")
         await self.press("quit", partida.load_player(USER).data["battle"]["seen"])
         self.assertIsNone(partida.load_player(USER).data["battle"])
+
+
+class CogWithEmojisTests(CogTests):
+    """Lo mismo con los emojis propios, que alargan mucho los textos: todo tiene que seguir cabiendo."""
+    emojis = OWN_EMOJIS
+
+    @unittest.skipIf(showdown.missing(), "simulador no instalado")
+    async def test_longest_turn_fits(self):
+        """El peor turno: registro lleno, seis rivales, dos tipos, estado y todas las características cambiadas."""
+        await self.begin()
+        player = partida.load_player(USER)
+        for species_id in (6, 94, 149, 445, 130):
+            player.add(datos.create(species_id, 50, random.Random(1), shiny=True))
+        player.progress["med"] = 8
+        partida.save_player(player)
+        await self.press("gym")
+        player = partida.load_player(USER)
+        battle = player.data["battle"]
+        for side in battle["sides"]:
+            for mon in side:
+                mon.update(status="tox", types=["Fighting", "Electric"], boosts={key: -6 for key in pokemon.BOOST_LABELS})
+        battle["log"] = [f"{pokemon_emojis.emoji('estado_tox')} 🔵 **Garchomp** está gravemente envenenado"] * 60
+        for menu in ("", "switch", "info", "quit"):
+            controls(pokemon.battle_card(player, menu, "⚠️ Ahora mismo no puedes hacer eso."))
 
 
 if __name__ == "__main__":
