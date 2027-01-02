@@ -352,11 +352,11 @@ def explore(player: Player, zone: str, now: float, rng: random.Random) -> Encoun
     if rng.random() < TRAINER_CHANCE:
         count = 1 if player.badges < 2 else 2 if player.badges < 6 else 3
         foes = datos.trainer_team(player.region, place.types, high, count, rng)
-        info.update(kind="trainer", title=f"{datos.zone_emoji(zone)} Entrenador · {place.name}")
+        info.update(kind="trainer", title=f"{place.emoji} Entrenador · {place.name}")
     else:
         level = rng.randint(low, high)
         foes = [datos.create(datos.random_species(player.region, place.types, level, rng), level, rng)]
-        info.update(kind="wild", title=f"{datos.zone_emoji(zone)} {datos.name(foes[0])} salvaje",
+        info.update(kind="wild", title=f"{place.emoji} {datos.name(foes[0])} salvaje",
                     known=player.has_caught(foes[0]["sp"]))
     for foe in foes:
         player.see(foe["sp"])
@@ -495,7 +495,7 @@ def finish_battle(player: Player, rng: random.Random) -> Result:
         unlocked = [item.name for item in ITEMS.values() if item.badges == player.badges]
         unlocked += [name for _, name, _, badges in HELD_GROUPS.values() if badges == player.badges]
         if unlocked:
-            result.lines.append(f"{emoji('menu_tienda')} Nuevo en la tienda: {', '.join(unlocked)}")
+            result.lines.append(f"🛒 Nuevo en la tienda: {', '.join(unlocked)}")
     else:
         first = not progress["champ"]
         _earn(player, (1000 + 300 * level) if first else 100 * level, result)
@@ -573,9 +573,9 @@ def _keep(player: Player, mon: dict, result: Result):
     """El salvaje capturado pasa a ser suyo."""
     name, new = datos.name(mon), not player.has_caught(mon["sp"])
     in_team = player.add(mon)
-    result.lines.insert(0, "➕ Se une a tu equipo." if in_team else f"{emoji('menu_pc')} Va al PC, porque tu equipo está completo.")
+    result.lines.insert(0, "➕ Se une a tu equipo." if in_team else "🖥️ Va al PC, porque tu equipo está completo.")
     if new:
-        result.lines.insert(1, f"{emoji('menu_pokedex')} Nuevo en la Pokédex.")
+        result.lines.insert(1, "📕 Nuevo en la Pokédex.")
     if mon["sh"] or SPECIES[mon["sp"]]["l"]:
         kind = "legendario variocolor" if mon["sh"] and SPECIES[mon["sp"]]["l"] else "variocolor" if mon["sh"] else "legendario"
         result.news.append(f"{'✨' if mon['sh'] else '🌠'} ¡{{}} ha capturado a {datos.mon_icon(mon['sp'])}**{name}**, un Pokémon {kind}!")

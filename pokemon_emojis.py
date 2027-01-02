@@ -26,10 +26,9 @@ FOLDER = Path(__file__).parent / "datos" / "emojis" / "pokemon"
 PREFIX = "pk_"  # De los nombres en Discord, para no confundirlos con los demás emojis del bot
 MAX_FAILURES = 3
 
-# Emojis normales de respaldo. Los de tipos, zonas y objetos están con sus datos
+# Emojis normales de respaldo. Los de tipos y objetos están con sus datos
 FALLBACKS = {
-    "menu_campamento": "🏕️", "menu_explorar": "🧭", "menu_pc": "📦", "menu_mochila": "🎒", "menu_tienda": "🛒",
-    "menu_pokedex": "📕", "menu_viajar": "🗺️", "menu_mt": "💿", "menu_entrenar": "🏋️", "menu_genetica": "🧬",
+    "menu_viajar": "🗺️", "menu_mt": "💿",
     "menu_regalo": "🎁", "menu_liga": "👑", "menu_evolucionar": "🌟", "menu_dinero": "💰", "menu_experiencia": "📈",
     "estado_par": "⚡", "estado_slp": "💤", "estado_frz": "🧊", "estado_brn": "🔥", "estado_psn": "☠️", "estado_tox": "☠️",
     "estado_fnt": "💀", "ball_viva": "⚪", "ball_debil": "⚫", "macho": "♂", "hembra": "♀",

@@ -357,7 +357,7 @@ class EmojiTests(unittest.IsolatedAsyncioTestCase):
     def test_every_image_exists(self):
         """Hay una imagen para todo lo que se pide, y ninguna que no se use."""
         names = set(pokemon_emojis.FALLBACKS) | set(pokemon_emojis._BAR_PARTS) | set(pokemon.CATEGORY_EMOJIS.values())
-        names |= {f"tipo_{datos._plain(name)}" for name in datos.TYPES} | {f"zona_{key}" for key in datos.ZONES}
+        names |= {f"tipo_{datos._plain(name)}" for name in datos.TYPES}
         names |= {f"obj_{key}" for key in list(partida.ITEMS) + list(datos.ITEMS)}
         names |= {f"medalla_{generation}_{number}" for generation in datos.REGIONS for number in range(1, datos.GYMS + 1)}
         names |= {f"mon_{key}" for key in datos.SPECIES}

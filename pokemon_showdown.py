@@ -296,7 +296,7 @@ def narrate(lines: List[str], sides: Optional[List[List[dict]]] = None) -> List[
             if _plain_id(args[1].rpartition(": ")[2]) not in ("protect", "detect"):
                 story.append(f"🌀 {who(first)}: **{effect_name(args[1])}**")
         elif event == "-ability":
-            story.append(f"🧬 {who(first)}: habilidad **{effect_name('ability: ' + args[1])}**")
+            story.append(f"🎯 {who(first)}: habilidad **{effect_name('ability: ' + args[1])}**")
         elif event == "-item":
             story.append(f"{emoji('obj_' + _plain_id(args[1]), '🎒')} {who(first)} tiene **{effect_name('item: ' + args[1])}**{source}")
         elif event == "-enditem":

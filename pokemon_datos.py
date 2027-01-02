@@ -90,16 +90,12 @@ class Zone(NamedTuple):
     types: Tuple[int, ...]
 
 
-def zone_emoji(key: str) -> str:
-    return emoji(f"zona_{key}", ZONES[key].emoji)
-
-
 ZONES: Dict[str, Zone] = {
     "bosque": Zone("🌳", "Bosque", (PLANTA, BICHO, NORMAL, VOLADOR, HADA)),
     "montana": Zone("⛰️", "Montaña", (ROCA, TIERRA, LUCHA, DRAGON)),
     "costa": Zone("🌊", "Costa", (AGUA, HIELO)),
     "ciudad": Zone("🏭", "Central", (ELECTRICO, FUEGO, ACERO, VENENO)),
-    "ruinas": Zone("🏚️", "Ruinas", (FANTASMA, PSIQUICO, SINIESTRO)),
+    "ruinas": Zone("🏛️", "Ruinas", (FANTASMA, PSIQUICO, SINIESTRO)),
 }
 
 
