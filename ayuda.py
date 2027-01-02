@@ -1,5 +1,5 @@
 """
-/help: una tarjeta con un menú para elegir sección (Música, Palabra del día, Gremio, Jugar, Administración y Moderación).
+/help: una tarjeta con un menú para elegir sección (Música, Palabra del día, Gremio, Jugar, Pokémon, Administración y Moderación).
 La sección de administración solo la ven quienes tienen «Gestionar servidor».
 Los comandos se pueden pulsar desde la ayuda para escribirlos (cuando se conocen sus IDs).
 """
@@ -67,6 +67,17 @@ def _jugar() -> str:
     )
 
 
+def _pokemon() -> str:
+    return (
+        "## 🐾 Pokémon\n"
+        f"{cmd('pokemon')} — Tu aventura: explora, captura, monta tu equipo y gana medallas y ligas\n"
+        "-# Tu partida es un mensaje que se va actualizando. Lo ve todo el mundo, pero solo lo manejas tú.\n"
+        "-# 🧭 Recuperas una exploración cada 3 horas (se acumulan 2). Entre dos líderes, 12 horas.\n"
+        "-# ⚔️ Los combates son como los online: sin objetos de mochila. A los salvajes se les captura al vencerlos.\n"
+        "-# 🏋️ En la ficha de cada Pokémon eliges movimientos, MT, objeto, esfuerzo, naturaleza, habilidad y genes."
+    )
+
+
 def _admin() -> str:
     return (
         "## ⚙️ Administración\n"
@@ -84,6 +95,7 @@ def _admin() -> str:
         f"{cmd('clips')} — Canales con el top de clips más votados, siempre como último mensaje\n"
         f"{cmd('setup-canciones')} — Canal de canciones, del que se leen las que ya habían sonado\n"
         f"{cmd('setup-quiz')} — Canal donde se juega el music quiz\n"
+        f"{cmd('setup-pokemon')} — Canal donde se juega a Pokémon\n"
         "-# Necesitan el permiso «Gestionar servidor»."
     )
 
@@ -108,6 +120,7 @@ SECTIONS: Dict[str, Tuple[str, str, str, Callable[[], str]]] = {
     "palabra": ("📊", "Palabra del día", "El Wordle en español, con rachas", _palabra),
     "niveles": ("📜", "Gremio", "Tu perfil, nivel y el ranking del gremio", _gremio),
     "jugar": ("🎮", "Jugar", "Convoca a la gente de un juego, con votación", _jugar),
+    "pokemon": ("🐾", "Pokémon", "Una aventura RPG: captura, monta tu equipo y gana la Liga", _pokemon),
     "admin": ("⚙️", "Administración", "Configuración del bot (solo admins)", _admin),
     "moderacion": ("🛡️", "Moderación", "Reglas por canal: solo vídeos, solo audios o los dos (solo admins)", _moderacion),
 }

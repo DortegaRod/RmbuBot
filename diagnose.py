@@ -128,6 +128,19 @@ else:
     print("   ❌ No se encontró un motor JavaScript compatible con YouTube")
     problems.append("Instala Node.js >= 22 en el PATH del bot" if BITS == 32 else "python -m pip install -U deno")
 
+# --- Pokémon: simulador de combates ---
+check("🐾 Pokémon (combates)")
+try:
+    from pokemon_showdown import missing
+    problem = missing()
+except ImportError as e:
+    problem = f"no pude comprobarlo ({e})"
+if problem:
+    print(f"   ❌ {problem}")
+    problems.append("Combates de Pokémon: " + problem)
+else:
+    print("   ✅ Node.js y el simulador están instalados")
+
 cookies = ""
 try:
     from dotenv import dotenv_values

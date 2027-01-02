@@ -1,0 +1,9 @@
+{
+  "name": "reimboubot-combates",
+  "description": "Combates del juego de Pokémon del bot, con el simulador de Pokémon Showdown",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pokemon-showdown": "0.11.11"
+  }
+}

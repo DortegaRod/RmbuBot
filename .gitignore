@@ -58,5 +58,7 @@ ffmpeg
 ffmpeg.exe
 ffprobe
 ffprobe.exe
+# Simulador de combates de Pokémon (npm install en showdown/)
+node_modules/
 # Huella de los comandos de barra subidos a Discord (bot.py)
 .comandos_sincronizados
