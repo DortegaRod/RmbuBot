@@ -285,6 +285,17 @@ def type_emoji(type_id: int) -> str:
     return emoji(f"tipo_{_plain(TYPES[type_id - 1])}", TYPE_EMOJIS[type_id - 1])
 
 
+def mon_emoji(species_id: int) -> str:
+    """Su icono, para botones y opciones; si no está, el de su primer tipo."""
+    return emoji(f"mon_{species_id}", type_emoji(SPECIES[species_id]["t"][0]))
+
+
+def mon_icon(species_id: int) -> str:
+    """Su icono y un espacio, para delante del nombre en los textos; si no está, nada."""
+    own = emoji(f"mon_{species_id}", "")
+    return f"{own} " if own else ""
+
+
 def type_label(type_id: int) -> str:
     return f"{type_emoji(type_id)} {TYPES[type_id - 1]}"
 

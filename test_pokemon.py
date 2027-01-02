@@ -301,7 +301,9 @@ class EmojiTests(unittest.IsolatedAsyncioTestCase):
         names |= {f"tipo_{datos._plain(name)}" for name in datos.TYPES} | {f"zona_{key}" for key in datos.ZONES}
         names |= {f"obj_{key}" for key in list(partida.ITEMS) + list(datos.ITEMS)}
         names |= {f"medalla_{generation}_{number}" for generation in datos.REGIONS for number in range(1, datos.GYMS + 1)}
+        names |= {f"mon_{key}" for key in datos.SPECIES}
         self.assertEqual(names, set(OWN_EMOJIS))
+        self.assertLessEqual(len(OWN_EMOJIS), 2000)
         for path in pokemon_emojis.FOLDER.glob("*.png"):
             self.assertRegex(path.stem, r"^\w{2,32}$")
             self.assertLess(path.stat().st_size, 256 * 1024)
@@ -587,6 +589,7 @@ class CogWithEmojisTests(CogTests):
             for mon in side:
                 mon.update(status="tox", types=["Fighting", "Electric"], boosts={key: -6 for key in pokemon.BOOST_LABELS})
         battle["log"] = [f"{pokemon_emojis.emoji('estado_tox')} 🔵 **Garchomp** está gravemente envenenado"] * 60
+        player.data["battle"]["info"]["title"] = f"{pokemon_emojis.emoji('menu_liga')} Campeón · Liga de Kanto"
         for menu in ("", "switch", "info", "quit"):
             controls(pokemon.battle_card(player, menu, "⚠️ Ahora mismo no puedes hacer eso."))
 

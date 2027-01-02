@@ -149,6 +149,15 @@ def title(text: str, player: Player, *details: str) -> str:
     return f"## {text}\n-# " + tarjetas.ITEM_SEP.join([*details, f"Partida de <@{player.user_id}>"])
 
 
+def wallet(player: Player) -> str:
+    return f"{emoji('menu_dinero')} **{money(player.data['money'])}**"
+
+
+def medal_icon(player: Player) -> str:
+    """Para contar medallas: la primera de la región en la que está."""
+    return partida.medal_emoji(player.region, 1, "🏅")
+
+
 def progress_bar(part: float, size: int = 10) -> str:
     filled = min(size, int(part * size))
     return "▰" * filled + "▱" * (size - filled)
@@ -175,7 +184,7 @@ def zone_select(player: Player) -> GameSelect:
 
 def mon_line(mon: dict) -> str:
     """Un Pokémon en una línea, para las listas."""
-    parts = [f"{datos.type_emojis(mon['sp'])} **{datos.name(mon)}** Nv {mon['lv']}"]
+    parts = [f"{datos.mon_icon(mon['sp'])}{datos.type_emojis(mon['sp'])} **{datos.name(mon)}** Nv {mon['lv']}"]
     if mon["tr"]:
         parts.append(f"{emoji('menu_entrenar')} hasta <t:{mon['tr']['until']}:t>")
     elif datos.evolutions(mon):
@@ -186,7 +195,7 @@ def mon_line(mon: dict) -> str:
 def mon_option(mon: dict) -> discord.SelectOption:
     details = f"{datos.NATURES[mon['na']]['n']} · {datos.ABILITIES[mon['ab']]['n']} · IVs {round(sum(mon['iv']) / 1.86)}\u00a0%"
     return option(f"{datos.name(mon)} · Nv {mon['lv']}", mon["id"], details,
-                  emoji=datos.type_emoji(SPECIES[mon["sp"]]["t"][0]))
+                  emoji=datos.mon_emoji(mon["sp"]))
 
 
 def welcome_card(user_id: int) -> tarjetas.Card:
@@ -209,7 +218,7 @@ def starters_card(user_id: int, generation: int, action: str) -> tarjetas.Card:
         card.section(f"### {species['n']}\n{' · '.join(map(datos.type_label, species['t']))}\n"
                      f"-# {datos.ABILITIES[species['a'][0]]['n']}", datos.artwork(species_id))
     card.buttons(*(GameButton(user_id, action, f"{generation}.{species_id}", SPECIES[species_id]["n"],
-                              emoji=datos.type_emoji(SPECIES[species_id]["t"][0])) for species_id in region.starters))
+                              emoji=datos.mon_emoji(species_id)) for species_id in region.starters))
     if action == "starter":
         card.buttons(GameButton(user_id, "welcome", "", "Otra región", emoji="↩️"))
     return card
@@ -238,8 +247,9 @@ def hub_card(player: Player, now: float, notice: Optional[str] = None) -> tarjet
     medals = pokemon_emojis.medals(player.region, progress["med"])
     card = new_card(type_colour(lead["sp"]), notice)
     card.section(f"{title(emoji('menu_campamento') + ' Campamento', player)}\n"
-                 f"📍 **{region.name}**{tarjetas.FIELD_SEP}🏅 **{progress['med']}/{GYMS}**"
-                 f"{' ' + emoji('menu_liga') if progress['champ'] else ''}{tarjetas.FIELD_SEP}💰 **{money(player.data['money'])}**"
+                 f"{emoji('menu_viajar', '📍')} **{region.name}**{tarjetas.FIELD_SEP}"
+                 f"{medal_icon(player)} **{progress['med']}/{GYMS}**"
+                 f"{' ' + emoji('menu_liga') if progress['champ'] else ''}{tarjetas.FIELD_SEP}{wallet(player)}"
                  + (f"\n{medals}" if medals else ""),
                  datos.artwork(lead["sp"], lead["sh"]))
     card.text("\n".join(map(mon_line, player.team)))
@@ -355,7 +365,7 @@ def battle_card(player: Player, menu: str = "", notice: Optional[str] = None) ->
         card.text("**¿Quién sale?**")
         card.buttons(*(GameButton(owner, "switch", f"{stamp}.{position}",
                                   f"{datos.name(player.mons[info['ids'][mon['slot']]])} {round(100 * mon['hp'] / mon['maxhp'])}\u00a0%",
-                                  emoji=datos.type_emoji(showdown.type_number(mon["types"][0]))) for position, mon in bench))
+                                  emoji=datos.mon_emoji(player.mons[info["ids"][mon["slot"]]]["sp"])) for position, mon in bench))
         return card.buttons(GameButton(owner, "quitmenu", "", "Rendirse", emoji="🏳️") if forced else back)
 
     foe_types = [t for t in map(showdown.type_number, foe["types"]) if t]
@@ -448,7 +458,8 @@ def mon_card(player: Player, mon: dict, notice: Optional[str] = None) -> tarjeta
                                 emoji=emoji("menu_evolucionar"), style=discord.ButtonStyle.success))
     elif ready:
         card.buttons(GameSelect(owner, "evolvepick", mon["id"], "🌟 Evolucionar a...",
-                                [option(SPECIES[s]["n"], s, " · ".join(datos.TYPES[t - 1] for t in SPECIES[s]["t"])) for s in ready]))
+                                [option(SPECIES[s]["n"], s, " · ".join(datos.TYPES[t - 1] for t in SPECIES[s]["t"]),
+                                        emoji=datos.mon_emoji(s)) for s in ready]))
     card.buttons(GameSelect(owner, "prep", mon["id"], f"Preparar a {datos.name(mon)}", [
         option("Movimientos", "moves", f"Conoce {len(datos.known_moves(mon))} y lleva {len(mon['mv'])}", emoji="⚔️"),
         option("Enseñar una MT", "tm", f"Puede aprender {len(datos.teachable(mon))} más", emoji=emoji("menu_mt")),
@@ -495,7 +506,7 @@ def tm_card(player: Player, mon: dict, page: int) -> tarjetas.Card:
     options = [option(MOVES[m]["n"], m, f"{money(partida.tm_price(m))} · {move_summary(m)}",
                       emoji=datos.type_emoji(MOVES[m]["t"])) for m in datos.teachable(mon)]
     card = new_card(type_colour(mon["sp"])).text(title(emoji("menu_mt") + " Enseñar una MT", player, datos.name(mon))
-                                                 + f"\n💰 **{money(player.data['money'])}**")
+                                                 + f"\n{wallet(player)}")
     if options:
         add_pages(card, player.user_id, options, page, pick=("tminfo", str(mon["id"])), turn=("tm", f"{mon['id']}."),
                   placeholder="Elige uno para ver qué hace")
@@ -508,7 +519,7 @@ def tm_info_card(player: Player, mon: dict, move_id: str, notice: Optional[str] 
     move = MOVES[move_id]
     card = new_card(discord.Colour(datos.TYPE_COLOURS[move["t"] - 1]), notice)
     card.text(title(f"{datos.type_emoji(move['t'])} {move['n']}", player, f"MT para {datos.name(mon)}"))
-    card.text(f"**{move_summary(move_id, icon=True)}**\n{move['d']}\n💰 Tienes **{money(player.data['money'])}**")
+    card.text(f"**{move_summary(move_id, icon=True)}**\n{move['d']}\n{emoji('menu_dinero')} Tienes **{money(player.data['money'])}**")
     return card.buttons(GameButton(player.user_id, "teach", f"{mon['id']}.{move_id}", f"Enseñar por {money(partida.tm_price(move_id))}",
                                    emoji=emoji("menu_mt"), style=discord.ButtonStyle.primary),
                         GameButton(player.user_id, "tm", f"{mon['id']}.0", "Volver", emoji="↩️"))
@@ -614,7 +625,7 @@ def shop_card(player: Player, group: str, page: int = 0, notice: Optional[str] =
     owner, options = player.user_id, []
     card = new_card(tarjetas.RANKING, notice)
     card.text(f"{title(emoji('menu_tienda') + ' Tienda', player)}\n"
-              f"💰 **{money(player.data['money'])}**{tarjetas.FIELD_SEP}🏅 **{player.badges}**")
+              f"{wallet(player)}{tarjetas.FIELD_SEP}{medal_icon(player)} **{player.badges}**")
     sections = []
     for key, label in SHOP_GROUPS.items():
         if key == "general":
@@ -631,7 +642,7 @@ def shop_card(player: Player, group: str, page: int = 0, notice: Optional[str] =
             if item.price is None:
                 continue
             if player.badges < item.badges:
-                locked.append(f"{partida.item_emoji(key)} {item.name} (🏅 {item.badges})")
+                locked.append(f"{partida.item_emoji(key)} {item.name} ({medal_icon(player)} {item.badges})")
                 continue
             for amount in (1, 5) if item.ball else (1,):
                 options.append(option(f"{item.name}{f' ×{amount}' if amount > 1 else ''}", f"{key}.{amount}",
@@ -653,8 +664,7 @@ def shop_card(player: Player, group: str, page: int = 0, notice: Optional[str] =
 
 def bag_card(player: Player) -> tarjetas.Card:
     bag = player.data["bag"]
-    card = new_card(tarjetas.QUEUE).text(f"{title(emoji('menu_mochila') + ' Mochila', player)}\n"
-                                         f"💰 **{money(player.data['money'])}**")
+    card = new_card(tarjetas.QUEUE).text(f"{title(emoji('menu_mochila') + ' Mochila', player)}\n{wallet(player)}")
     general = [f"{partida.item_emoji(key)} **{item.name}** ×{bag[key]}\n-# {item.description}"
                for key, item in partida.ITEMS.items() if key in bag]
     held = [f"{datos.ITEMS[key]['n']} ×{bag[key]}" for key in sorted(bag, key=lambda k: partida.item_label(k)[1]) if key in datos.ITEMS]

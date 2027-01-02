@@ -1,14 +1,15 @@
 """
-Emojis propios del juego de Pokémon, con los gráficos de los juegos: tipos, medallas, objetos, estados, barra de vida...
+Emojis propios del juego de Pokémon, con los gráficos de los juegos: un icono de cada Pokémon, tipos, medallas, objetos,
+estados, barra de vida... Discord admite 2000 por aplicación.
 
-- Las imágenes están en datos/emojis/pokemon/ (pk_tipo_fuego.png, pk_medalla_1_3.png, pk_obj_leftovers.png...). Al
-  arrancar, el bot sube a su aplicación de Discord las que falten; se reconocen por el nombre.
+- Las imágenes están en datos/emojis/pokemon/ (pk_tipo_fuego.png, pk_medalla_1_3.png, pk_mon_25.png...). Al arrancar,
+  el bot sube a su aplicación de Discord las que falten; se reconocen por el nombre.
 - Mientras uno no esté subido se usa el emoji normal de respaldo, así que el juego funciona igual sin ellos.
 - Para cambiar una imagen ya subida, bórrala en el Developer Portal → la aplicación → Emojis, y reinicia el bot.
 - Discord solo los dibuja en los textos y en el emoji de un botón u opción: en una etiqueta, una descripción o el texto
   de un menú sin abrir se vería el código. Ahí van emojis normales.
 
-Gráficos: github.com/PokeAPI/sprites (tipos, medallas y objetos), github.com/smogon/sprites (balls del equipo, género y
+Gráficos: github.com/PokeAPI/sprites (Pokémon, tipos, medallas y objetos), github.com/smogon/sprites (balls del equipo, género y
 categorías), github.com/msikma/pokesprite (cinta de campeón) y PokéRogue (estados en español). La barra de vida está
 dibujada a imitación de la de Game Boy Advance. Pokémon es de Nintendo.
 """
@@ -29,7 +30,7 @@ MAX_FAILURES = 3
 FALLBACKS = {
     "menu_campamento": "🏕️", "menu_explorar": "🧭", "menu_pc": "📦", "menu_mochila": "🎒", "menu_tienda": "🛒",
     "menu_pokedex": "📕", "menu_viajar": "🗺️", "menu_mt": "💿", "menu_entrenar": "🏋️", "menu_genetica": "🧬",
-    "menu_regalo": "🎁", "menu_liga": "👑", "menu_evolucionar": "🌟",
+    "menu_regalo": "🎁", "menu_liga": "👑", "menu_evolucionar": "🌟", "menu_dinero": "💰", "menu_experiencia": "📈",
     "estado_par": "⚡", "estado_slp": "💤", "estado_frz": "🧊", "estado_brn": "🔥", "estado_psn": "☠️", "estado_tox": "☠️",
     "estado_fnt": "💀", "ball_viva": "⚪", "ball_debil": "⚫", "macho": "♂", "hembra": "♀",
 }
@@ -70,7 +71,8 @@ def medals(generation: int, count: int) -> str:
 
 async def sync(client: discord.Client):
     """Busca los emojis en la aplicación del bot y sube los que falten (la primera vez tarda unos minutos)."""
-    files = {path.stem: path for path in sorted(FOLDER.glob(f"{PREFIX}*.png"))}
+    paths = sorted(FOLDER.glob(f"{PREFIX}*.png"), key=lambda path: path.stem.startswith(f"{PREFIX}mon_"))
+    files = {path.stem: path for path in paths}  # Los iconos de los Pokémon, que son muchos, al final
     try:
         uploaded = await client.fetch_application_emojis()
     except discord.HTTPException as e:

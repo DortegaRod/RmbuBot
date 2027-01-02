@@ -406,7 +406,7 @@ def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, re
         total = int(total * DEFEAT_SHARE)
     if not total:
         return
-    result.lines.append(f"📈 Tu equipo gana experiencia (+{total:,})".replace(",", "."))
+    result.lines.append(f"{emoji('menu_experiencia')} Tu equipo gana experiencia (+{total:,})".replace(",", "."))
     for mon_id in info["ids"]:
         mon = player.mons.get(mon_id)
         if mon is None:
@@ -417,7 +417,7 @@ def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, re
         levels, learned, pending = datos.gain_xp(mon, int(total * share))
         if not levels:
             continue
-        line = f"⬆️ **{datos.name(mon)}** sube al nivel **{mon['lv']}**"
+        line = f"⬆️ {datos.mon_icon(mon['sp'])}**{datos.name(mon)}** sube al nivel **{mon['lv']}**"
         if learned:
             line += f" y aprende **{', '.join(MOVES[m]['n'] for m in learned)}**"
         if pending:
@@ -443,7 +443,7 @@ def _find_something(player: Player, rng: random.Random, result: Result):
 
 def _earn(player: Player, amount: int, result: Result):
     player.data["money"] += amount
-    result.lines.append(f"💰 Ganas **{amount:,}\u00a0₽**".replace(",", "."))
+    result.lines.append(f"{emoji('menu_dinero')} Ganas **{amount:,}\u00a0₽**".replace(",", "."))
 
 
 def finish_battle(player: Player, rng: random.Random) -> Result:
@@ -514,7 +514,7 @@ def throw_ball(player: Player, ball: str, rng: random.Random) -> Result:
         result.lines.append(f"{emoji('menu_pokedex')} Nuevo en la Pokédex.")
     if mon["sh"] or SPECIES[mon["sp"]]["l"]:
         kind = "legendario variocolor" if mon["sh"] and SPECIES[mon["sp"]]["l"] else "variocolor" if mon["sh"] else "legendario"
-        result.news.append(f"{'✨' if mon['sh'] else '🌠'} ¡{{}} ha capturado a **{name}**, un Pokémon {kind}!")
+        result.news.append(f"{'✨' if mon['sh'] else '🌠'} ¡{{}} ha capturado a {datos.mon_icon(mon['sp'])}**{name}**, un Pokémon {kind}!")
     return result
 
 
@@ -682,7 +682,8 @@ def eat_candy(player: Player, mon: dict) -> Result:
     _, learned, pending = datos.gain_xp(mon, datos.xp_for_level(mon["lv"] + 1) - mon["xp"])
     lines = [f"⬆️ Sube al nivel **{mon['lv']}**."]
     if learned or pending:
-        lines.append(f"📖 {'Aprende' if learned else 'Puede aprender'}: **{', '.join(MOVES[m]['n'] for m in learned or pending)}**")
+        lines.append(f"{emoji('menu_mt', '📖')} {'Aprende' if learned else 'Puede aprender'}: "
+                     f"**{', '.join(MOVES[m]['n'] for m in learned or pending)}**")
     return Result(True, lines)
 
 
@@ -692,7 +693,7 @@ def evolve(player: Player, mon: dict, species_id: int) -> str:
     before = datos.name(mon)
     datos.evolve(mon, species_id)
     player.see(species_id, caught=True)
-    return f"{emoji('menu_evolucionar')} ¡**{before}** ha evolucionado a **{datos.name(mon)}**!"
+    return f"{emoji('menu_evolucionar')} ¡**{before}** ha evolucionado a {datos.mon_icon(mon['sp'])}**{datos.name(mon)}**!"
 
 
 def buy(player: Player, item_id: str, amount: int = 1):
