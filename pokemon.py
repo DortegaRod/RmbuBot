@@ -238,6 +238,7 @@ def _rival_text(player: Player, now: float) -> Tuple[str, str]:
             detail += " · ya la has ganado"
     if player.data["gym_at"] > now:
         detail += f"\n-# ⏳ Podrás retarle <t:{int(player.data['gym_at'])}:R>"
+    detail += f"\n-# 🔒 Límite de nivel de tu equipo: **{player.level_cap}**"
     return f"### {head}\n-# {detail}", label
 
 
@@ -331,7 +332,8 @@ def _move_button(owner: int, stamp: int, slot: int, move: dict, foe_types: List[
 def battle_card(player: Player, menu: str = "", notice: Optional[str] = None) -> tarjetas.Card:
     """
     El combate en marcha: el rival arriba, el propio debajo, lo que ha pasado y qué hacer.
-    `menu`: «switch» para elegir sustituto, «info» para ver los ataques y «quit» para confirmar la rendición.
+    `menu`: «switch» para elegir sustituto, «info» para ver los ataques, «catch» para lanzar una ball (a un salvaje) y
+    «quit» para confirmar que se rinde o huye.
     """
     owner, battle = player.user_id, player.data["battle"]
     info, request, stamp = battle["info"], battle["request"] or {}, battle["seen"]
@@ -346,7 +348,8 @@ def battle_card(player: Player, menu: str = "", notice: Optional[str] = None) ->
     card.section(_fighter(own, own_mon, False), datos.sprite(own_mon["sp"], own_mon["sh"], back=True))
     card.separator()
     back = GameButton(owner, "battle", "", "Volver", emoji="↩️")
-    forced = bool(request.get("forceSwitch"))
+    wild, forced = info["kind"] == "wild", bool(request.get("forceSwitch"))
+    leave = ("Huir", "🏃") if wild else ("Rendirse", "🏳️")
     active = (request.get("active") or [{}])[0]
     moves = active.get("moves", [])
     bench = [(position, mon) for position, mon in enumerate(mine, 1) if not mon["active"] and mon["hp"] > 0]
@@ -359,35 +362,64 @@ def battle_card(player: Player, menu: str = "", notice: Optional[str] = None) ->
     if battle["log"]:
         card.text(battle_log(battle)).separator()
     if menu == "quit":
-        return card.text("**¿Te rindes?** Cuenta como una derrota.").buttons(
-            GameButton(owner, "quit", stamp, "Rendirse", emoji="🏳️", style=discord.ButtonStyle.danger), back)
+        text = ("**¿Huyes?** El Pokémon se irá y no recuperas la exploración." if wild else "**¿Te rindes?** Cuenta como una derrota.")
+        return card.text(text).buttons(GameButton(owner, "quit", stamp, leave[0], emoji=leave[1], style=discord.ButtonStyle.danger), back)
     if forced or menu == "switch":
         card.text("**¿Quién sale?**")
         card.buttons(*(GameButton(owner, "switch", f"{stamp}.{position}",
                                   f"{datos.name(player.mons[info['ids'][mon['slot']]])} {round(100 * mon['hp'] / mon['maxhp'])}\u00a0%",
                                   emoji=datos.mon_emoji(player.mons[info["ids"][mon["slot"]]]["sp"])) for position, mon in bench))
-        return card.buttons(GameButton(owner, "quitmenu", "", "Rendirse", emoji="🏳️") if forced else back)
+        return card.buttons(GameButton(owner, "quitmenu", "", leave[0], emoji=leave[1]) if forced else back)
+    if menu == "catch":
+        return _add_balls(card, player, foe_mon, foe).buttons(back)
 
     foe_types = [t for t in map(showdown.type_number, foe["types"]) if t]
     buttons = [_move_button(owner, stamp, slot, move, foe_types) for slot, move in enumerate(moves, 1)]
     for start in range(0, len(buttons), 2):  # De dos en dos, como en los juegos
         card.buttons(*buttons[start:start + 2])
+    catch = [GameButton(owner, "catchmenu", "", "Capturar", emoji=partida.item_emoji("poke"), disabled=not partida.can_throw(battle),
+                        style=discord.ButtonStyle.primary)] if wild else []
     return card.separator(visible=False).buttons(
-        GameButton(owner, "switchmenu", "", "Cambiar", emoji="🔄", disabled=not bench or bool(active.get("trapped"))),
+        *catch, GameButton(owner, "switchmenu", "", "Cambiar", emoji="🔄", disabled=not bench or bool(active.get("trapped"))),
         GameButton(owner, "infomenu", "", "Ver ataques", emoji="🔍"),
-        GameButton(owner, "quitmenu", "", "Rendirse", emoji="🏳️"))
+        GameButton(owner, "quitmenu", "", leave[0], emoji=leave[1]))
+
+
+def _add_balls(card: tarjetas.Card, player: Player, mon: dict, state: dict) -> tarjetas.Card:
+    """Cómo es el salvaje y qué probabilidad hay ahora mismo con cada ball."""
+    known = "ya lo tienes" if player.has_caught(mon["sp"]) else emoji("menu_pokedex") + " nuevo"
+    card.text(f"**{datos.name(mon)}** · {known}\n{datos.nature_label(mon['na'])} · {datos.ABILITIES[mon['ab']]['n']}\n"
+              f"IVs {progress_bar(sum(mon['iv']) / 186)} {round(sum(mon['iv']) / 1.86)}\u00a0%")
+    balls = [key for key in partida.BALLS if player.count(key)]
+    if not balls:
+        return card.note("No te quedan balls. Se compran en la tienda.")
+    card.note("Cuanta menos vida, más fácil; dormido, congelado o con otro estado, más todavía. Cada ball gasta tu turno, "
+              "y si lo debilitas lo pierdes.")
+    buttons = []
+    for key in balls:
+        percent = 100 * partida.catch_chance(player, mon, state, key)
+        buttons.append(GameButton(player.user_id, "catch", f"{player.data['battle']['seen']}.{key}",
+                                  f"{partida.ITEMS[key].name} ×{player.count(key)} · {round(percent) if percent >= 1 else '<1'}\u00a0%",
+                                  emoji=partida.item_emoji(key)))
+    return card.buttons(*buttons)
 
 
 def result_card(player: Player, battle: dict, result: partida.Result, now: float) -> tarjetas.Card:
-    """Fin del combate: lo último que pasó, lo ganado y, tras un salvaje, la captura."""
+    """Fin del combate: lo último que pasó y lo ganado."""
     card = new_card(tarjetas.SUCCESS if result.won else tarjetas.DANGER)
-    card.text(title("🎉 ¡Victoria!" if result.won else "💀 Derrota", player, battle["info"]["title"]))
+    if battle.get("caught"):
+        mon = battle["info"]["foes"][0]
+        card.section(f"{title(f'🎉 ¡{datos.name(mon)} capturado!', player)}\n{datos.type_emojis(mon['sp'])} Nv {mon['lv']}"
+                     f"{datos.gender(mon)}\n{datos.nature_label(mon['na'])} · {datos.ABILITIES[mon['ab']]['n']}\n"
+                     f"IVs {progress_bar(sum(mon['iv']) / 186)} {round(sum(mon['iv']) / 1.86)}\u00a0%",
+                     datos.artwork(mon["sp"], mon["sh"]))
+    else:
+        head = "🎉 ¡Victoria!" if result.won else "🏃 Has huido" if battle.get("fled") else "💀 Derrota"
+        card.text(title(head, player, battle["info"]["title"]))
     if battle["log"]:
         card.text(battle_log(battle))
     lines = result.lines if result.won else result.lines + [f"{emoji('menu_campamento')} Tu equipo ya está recuperado."]
     card.separator().text("\n".join(lines))
-    if player.data["catch"]:
-        return add_catch(card.separator(), player)
     return add_exits(card, player, now, result.evolve)
 
 
@@ -400,33 +432,15 @@ def add_exits(card: tarjetas.Card, player: Player, now: float, evolve: Iterable[
     return card.buttons(home_button(player, primary=True))
 
 
-def add_catch(card: tarjetas.Card, player: Player) -> tarjetas.Card:
-    mon = player.data["catch"]
-    known = "ya lo tienes" if player.has_caught(mon["sp"]) else emoji("menu_pokedex") + " nuevo"
-    card.section(f"### ¿Capturas a {datos.name(mon)}?\n{datos.type_emojis(mon['sp'])} Nv {mon['lv']}"
-                 f"{datos.gender(mon)} · {known}\n"
-                 f"{datos.nature_label(mon['na'])} · {datos.ABILITIES[mon['ab']]['n']}\n"
-                 f"IVs {progress_bar(sum(mon['iv']) / 186)} {round(sum(mon['iv']) / 1.86)}\u00a0%",
-                 datos.artwork(mon["sp"], mon["sh"]))
-    balls = [key for key in partida.BALLS if player.count(key)]
-    card.note("Solo tienes un intento." if balls else "No te quedan balls. Se compran en la tienda.")
-    card.buttons(*(GameButton(player.user_id, "catch", key,
-                              f"{partida.ITEMS[key].name} ×{player.count(key)} · {round(100 * partida.catch_chance(mon, key))}\u00a0%",
-                              emoji=partida.item_emoji(key)) for key in balls))
-    return card.buttons(GameButton(player.user_id, "letgo", "", "Dejarlo ir", emoji="👋", style=discord.ButtonStyle.danger))
-
-
-def catch_card(player: Player) -> tarjetas.Card:
-    return add_catch(new_card(type_colour(player.data["catch"]["sp"])).text(title("🎉 Captura pendiente", player)), player)
-
-
 # ---------- Ficha y builds ----------
 
 def mon_card(player: Player, mon: dict, notice: Optional[str] = None) -> tarjetas.Card:
     """Ficha: lo que es y cómo va. Todo lo que se puede cambiar está en el menú «Preparar»."""
     owner, species, nature = player.user_id, SPECIES[mon["sp"]], datos.NATURES[mon["na"]]
     card = new_card(type_colour(mon["sp"]), notice)
-    if mon["lv"] < datos.MAX_LEVEL:
+    if player.level_cap <= mon["lv"] < datos.MAX_LEVEL:
+        level = f"**Nivel {mon['lv']}** · 🔒 en el límite\n-# {player.cap_reason}"
+    elif mon["lv"] < datos.MAX_LEVEL:
         base, top = datos.xp_for_level(mon["lv"]), datos.xp_for_level(mon["lv"] + 1)
         part = (mon["xp"] - base) / (top - base)
         level = f"**Nivel {mon['lv']}** {progress_bar(part)} {int(100 * part)}\u00a0%"
@@ -584,7 +598,7 @@ def genes_card(player: Player, mon: dict, notice: Optional[str] = None) -> tarje
             option(STAT_NAMES[i], i, f"Ahora: {mon['iv'][i]}") for i in worse]))
     return card.buttons(mon_button(player, mon), GameButton(
         owner, "candy", mon["id"], f"Dar Caramelo Raro ({player.count('caramelo')})", emoji=partida.item_emoji("caramelo"),
-        disabled=not player.count("caramelo") or mon["lv"] >= datos.MAX_LEVEL))
+        disabled=not player.count("caramelo") or mon["lv"] >= min(player.level_cap, datos.MAX_LEVEL)))
 
 
 # ---------- PC, tienda, mochila, Pokédex y viajes ----------
@@ -715,9 +729,8 @@ class PokemonCog(commands.Cog):
     """/pokemon y /setup-pokemon."""
 
     # Lo que se puede hacer con un combate o una captura a medias; cualquier otra cosa vuelve a enseñarlos
-    BATTLE_ACTIONS = frozenset(("battle", "move", "switch", "switchmenu", "infomenu", "quitmenu", "quit"))
-    CATCH_ACTIONS = frozenset(("catch", "letgo"))
-    SIMULATED = frozenset(("explore", "gym", "move", "switch"))  # Pueden tardar: primero se avisa a Discord
+    BATTLE_ACTIONS = frozenset(("battle", "move", "switch", "switchmenu", "infomenu", "catchmenu", "catch", "quitmenu", "quit"))
+    SIMULATED = frozenset(("explore", "gym", "move", "switch", "catch"))  # Pueden tardar: primero se avisa a Discord
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -762,10 +775,10 @@ class PokemonCog(commands.Cog):
         await self._advance(battle)
         return self._battle_or_result(player, now)
 
-    def _battle_or_result(self, player: Player, now: float):
+    def _battle_or_result(self, player: Player, now: float, menu: str = ""):
         battle = player.data["battle"]
         if not battle["ended"]:
-            return battle_card(player)
+            return battle_card(player, menu)
         result = partida.finish_battle(player, self.rng)
         return result_card(player, battle, result, now), result.news
 
@@ -774,8 +787,6 @@ class PokemonCog(commands.Cog):
     async def handle(self, player: Player, action: str, arg: str, values: List[str], now: float):
         if player.data["battle"] and action not in self.BATTLE_ACTIONS:
             return battle_card(player)
-        if player.data["catch"] and action not in self.CATCH_ACTIONS:
-            return catch_card(player)
         if action in self.BATTLE_ACTIONS:
             return await self._handle_battle(player, action, arg, now)
         first, _, second = arg.partition(".")
@@ -786,32 +797,36 @@ class PokemonCog(commands.Cog):
             except GameError as e:
                 return hub_card(player, now, f"⚠️ {e}")
             return await self._start_battle(player, encounter, now)
-        if action == "catch":
-            result = partida.throw_ball(player, arg, self.rng)
-            card = new_card(tarjetas.SUCCESS if result.won else tarjetas.DANGER).text(
-                title("🎉 ¡Capturado!" if result.won else "💨 Se ha escapado", player) + "\n" + "\n".join(result.lines))
-            return add_exits(card, player, now), result.news
-        if action == "letgo":
-            player.data["catch"] = None
-        elif action in ("box", "dex", "dexpick", "shop", "buy", "bag", "travel", "go", "gift", "giftpick"):
+        if action in ("box", "dex", "dexpick", "shop", "buy", "bag", "travel", "go", "gift", "giftpick"):
             return self._handle_place(player, action, first, second, values, now)
-        elif action != "hub" and action != "nada" and (first.isdigit() or values):
+        if action != "hub" and action != "nada" and (first.isdigit() or values):
             return self._handle_mon(player, action, first, second, values, now)
         return hub_card(player, now)
 
     async def _handle_battle(self, player: Player, action: str, arg: str, now: float):
         battle = player.data["battle"]
         if battle is None:
-            return catch_card(player) if player.data["catch"] else hub_card(player, now)
-        if action in ("switchmenu", "infomenu", "quitmenu"):
+            return hub_card(player, now)
+        if action in ("switchmenu", "infomenu", "catchmenu", "quitmenu"):
             return battle_card(player, action[:-4])
         stamp, _, slot = arg.partition(".")
         if action == "battle" or stamp != str(battle["seen"]):  # Botón de un turno que ya pasó
             return battle_card(player)
         if action == "quit":
-            battle["winner"], battle["log"] = 1, []
+            battle.update(winner=1, log=[], fled=battle["info"]["kind"] == "wild")
             result = partida.finish_battle(player, self.rng)
             return result_card(player, battle, result, now), result.news
+        if action == "catch":
+            try:
+                caught, text = partida.throw_ball(player, slot, self.rng)
+            except GameError as e:
+                return battle_card(player, notice=f"⚠️ {e}")
+            if caught:
+                battle["log"] = [text]
+                return self._battle_or_result(player, now)
+            await self._advance(battle, "pass")
+            battle["log"].insert(0, text)
+            return self._battle_or_result(player, now, "catch")  # Por si quiere lanzar otra
         try:
             await self._advance(battle, f"{action} {int(slot)}")
         except showdown.InvalidChoice:
@@ -1011,8 +1026,6 @@ class PokemonCog(commands.Cog):
                 card = welcome_card(user_id)
             elif player.data["battle"]:
                 card = battle_card(player)
-            elif player.data["catch"]:
-                card = catch_card(player)
             else:
                 card = hub_card(player, now)
             await interaction.response.send_message(view=card, allowed_mentions=NO_MENTIONS)

@@ -16,6 +16,17 @@ const IMMUNE_ABILITIES = {
 	Water: ['waterabsorb', 'stormdrain', 'dryskin'], Fire: ['flashfire', 'wellbakedbody'], Grass: ['sapsipper'],
 };
 
+/** Apunta la decisión de un bando. «pass» es gastar el turno en lanzar una ball: Showdown no lo permite y se hace aquí. */
+function choose(battle, sideid, choice) {
+	if (choice !== 'pass') return battle.choose(sideid, choice);
+	const side = battle[sideid];
+	if (side.requestState !== 'move') return false;
+	side.clearChoice();
+	side.choice.actions.push({choice: 'pass'});
+	if (battle.allChoicesDone()) battle.commitChoices();
+	return true;
+}
+
 /** Prepara el combate y repite las decisiones ya tomadas. */
 function replay(request, choices) {
 	const battle = new Battle({
@@ -23,7 +34,7 @@ function replay(request, choices) {
 		p1: {name: request.p1.name, team: request.p1.team}, p2: {name: request.p2.name, team: request.p2.team},
 	});
 	for (const choice of choices) {
-		if (!battle.choose(choice.slice(0, 2), choice.slice(3))) throw new Error(`Decisión no válida: ${choice}`);
+		if (!choose(battle, choice.slice(0, 2), choice.slice(3))) throw new Error(`Decisión no válida: ${choice}`);
 	}
 	return battle;
 }
@@ -130,7 +141,7 @@ function play(request) {
 	const choices = request.choices.slice();
 	let battle = replay(request, choices);
 	const decide = (side, choice) => {
-		if (!battle.choose(side, choice)) return false;
+		if (!choose(battle, side, choice)) return false;
 		choices.push(`${side} ${choice}`);
 		return true;
 	};

@@ -73,7 +73,9 @@ def _pokemon() -> str:
         f"{cmd('pokemon')} — Tu aventura: explora, captura, monta tu equipo y gana medallas y ligas\n"
         "-# Tu partida es un mensaje que se va actualizando. Lo ve todo el mundo, pero solo lo manejas tú.\n"
         "-# 🧭 Recuperas una exploración cada 3 horas (se acumulan 2). Entre dos líderes, 12 horas.\n"
-        "-# ⚔️ Los combates son como los online: sin objetos de mochila. A los salvajes se les captura al vencerlos.\n"
+        "-# ⚔️ Los combates son como los online: sin objetos de mochila.\n"
+        "-# 🔴 A un salvaje, déjalo con poca vida y lánzale una ball: si lo debilitas, lo pierdes.\n"
+        "-# 🔒 Tus Pokémon no pasan del nivel del siguiente líder hasta que le ganes.\n"
         "-# 🏋️ En la ficha de cada Pokémon eliges movimientos, MT, objeto, EVs, naturaleza, habilidad e IVs."
     )
 

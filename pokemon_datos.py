@@ -430,10 +430,10 @@ def learn_new_moves(mon: dict, previous_level: int, level: int) -> Tuple[List[st
     return learned, pending
 
 
-def gain_xp(mon: dict, amount: int) -> Tuple[int, List[str], List[str]]:
-    """Suma experiencia. Devuelve (niveles que sube, movimientos que aprende, movimientos que puede aprender)."""
+def gain_xp(mon: dict, amount: int, cap: int = MAX_LEVEL) -> Tuple[int, List[str], List[str]]:
+    """Suma experiencia sin pasar del nivel `cap`. Devuelve (niveles que sube, movimientos que aprende, movimientos que puede aprender)."""
     previous = mon["lv"]
-    mon["xp"] = min(mon["xp"] + amount, xp_for_level(MAX_LEVEL))
+    mon["xp"] = max(mon["xp"], min(mon["xp"] + amount, xp_for_level(cap)))
     while mon["lv"] < MAX_LEVEL and mon["xp"] >= xp_for_level(mon["lv"] + 1):
         mon["lv"] += 1
     if mon["lv"] == previous:

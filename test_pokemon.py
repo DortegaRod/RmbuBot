@@ -66,6 +66,13 @@ def controls(card) -> list:
     return found
 
 
+def wild_fight(foe, hp=10, maxhp=10, status="", ended=False, winner=None):
+    """Un combate contra un salvaje, sin simulador."""
+    state = {"slot": 0, "hp": hp, "maxhp": maxhp, "status": status}
+    return {"info": {"kind": "wild", "ids": [1], "used": [1], "foes": [foe]}, "sides": [[], [state]], "ended": ended, "winner": winner,
+            "request": {"active": [{"moves": [{"id": "tackle", "pp": 35}]}]}}
+
+
 def player_at(medals=0, level=5, generation=1, money=10 ** 6) -> partida.Player:
     rng = random.Random(1)
     player = partida.new_player(USER, generation, datos.REGIONS[generation].starters[0], rng)
@@ -241,8 +248,9 @@ class GameTests(unittest.TestCase):
         player = player_at()
         player.give("master", 7)
         for _ in range(7):
-            player.data["catch"] = datos.create(150, 50, self.rng, shiny=False)
-            result = partida.throw_ball(player, "master", self.rng)
+            player.data["battle"] = wild_fight(datos.create(150, 50, self.rng, shiny=False))
+            self.assertTrue(partida.throw_ball(player, "master", self.rng)[0])
+            result = partida.finish_battle(player, self.rng)
             self.assertTrue(result.won)
             self.assertIn("legendario", result.news[0])
         self.assertEqual((len(player.team), len(player.box)), (6, 2))
@@ -253,6 +261,57 @@ class GameTests(unittest.TestCase):
         self.assertEqual(player.data["team"][2], newcomer)
         partida.release(player, newcomer)
         self.assertEqual((len(player.team), len(player.mons)), (5, 7))
+
+    def test_catch_formula(self):
+        """Los valores de la calculadora de los juegos: ratio 45 al 1 % de vida, dormido, con cada ball..."""
+        player = player_at()
+        foe = datos.create(1, 50, self.rng)  # Bulbasaur: ratio 45
+        full, weak = {"hp": 300, "maxhp": 300, "status": ""}, {"hp": 1, "maxhp": 300, "status": ""}
+        self.assertAlmostEqual(partida.catch_rate(foe, full, "poke"), 15)
+        self.assertAlmostEqual(partida.catch_rate(foe, weak, "poke"), 44.9)
+        self.assertAlmostEqual(partida.catch_rate(foe, dict(full, status="slp"), "ultra"), 75)
+        self.assertAlmostEqual(partida.catch_rate(dict(foe, lv=5), full, "poke"), 39)  # Nivel bajo: ×2,6
+        self.assertAlmostEqual(partida.catch_chance(player, foe, full, "poke"), (15 / 255) ** 0.75, places=3)
+        self.assertEqual(partida.catch_chance(player, foe, full, "master"), 1)
+        player.give("super", 4000)  # Lo que se ve es lo que pasa, también con capturas críticas
+        player.data["dex"] = {str(key): 2 for key in range(1, 400)}
+        chance, caught = partida.catch_chance(player, foe, weak, "super"), 0
+        self.assertGreater(chance, (67.35 / 255) ** 0.75)
+        for _ in range(4000):
+            player.data["battle"] = wild_fight(foe, **weak)
+            caught += partida.throw_ball(player, "super", self.rng)[0]
+        self.assertAlmostEqual(caught / 4000, chance, delta=0.03)
+
+    def test_only_wild_and_standing(self):
+        player = player_at()
+        player.data["battle"] = wild_fight(datos.create(1, 50, self.rng))
+        for change in ({"request": {"forceSwitch": [True]}}, {"request": {"active": [{"trapped": True, "moves": [{"id": "outrage"}]}]}},
+                       {"info": dict(player.data["battle"]["info"], kind="trainer")}):
+            player.data["battle"] = dict(wild_fight(datos.create(1, 50, self.rng)), **change)
+            with self.assertRaises(partida.GameError):
+                partida.throw_ball(player, "poke", self.rng)
+        self.assertEqual(player.count("poke"), 5)
+
+    def test_level_cap(self):
+        player = player_at(medals=2)
+        mon = player.team[0]
+        self.assertEqual(player.level_cap, 22)
+        for _ in range(60):
+            foe = datos.create(150, 22, self.rng)
+            player.data["battle"] = wild_fight(foe, hp=0, ended=True, winner=0)
+            result = partida.finish_battle(player, self.rng)
+        self.assertEqual((mon["lv"], mon["xp"]), (22, datos.xp_for_level(22)))
+        self.assertIn("límite", "".join(result.lines))
+        self.assertEqual(len(player.mons), 1)  # Debilitados: ninguno capturado
+        player.give("caramelo")
+        with self.assertRaises(partida.GameError):
+            partida.eat_candy(player, mon)
+        self.assertGreaterEqual(player.count("caramelo"), 1)
+        player.progress["med"] = 3
+        partida.eat_candy(player, mon)
+        self.assertEqual(mon["lv"], 23)
+        player.data["regions"]["2"] = {"rank": 1, "med": 0, "champ": 0, "gift": 0}  # Volver atrás no lo baja
+        self.assertEqual(player.level_cap, 56)
 
     def test_travel(self):
         player = player_at(medals=8)
@@ -524,10 +583,47 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(partida.load_player(USER).data["battle"]["choices"], battle["choices"])
         await self.cog.simulator.close()  # Como si se reiniciara a mitad
         await self.fight()
-        self.assertIsNotNone(partida.load_player(USER).data["catch"])
-        await self.press("catch", "master")
         player = partida.load_player(USER)
-        self.assertEqual((len(player.team), player.data["catch"]), (2, None))
+        self.assertEqual((player.data["battle"], len(player.mons)), (None, 1))  # Debilitado: se pierde
+        self.assertNotIn("capturado", texts(self.card))
+
+    @unittest.skipIf(showdown.missing(), "simulador no instalado")
+    async def test_catch_in_battle(self):
+        await self.begin()
+        player = partida.load_player(USER)
+        foe = datos.create(129, 5, random.Random(3))  # Magikarp: no hace daño
+        player.give("master")
+        player.data["bag"]["poke"] = 2
+        await self.cog._start_battle(player, partida.Encounter(player.ready_team(), [foe], False, {
+            "kind": "wild", "ids": [1], "foes": [foe], "title": "Magikarp salvaje"}), 0)
+        partida.save_player(player)
+        await self.press("catchmenu")
+        self.assertIn("IVs", texts(self.card))
+        self.cog.rng = Mock(random=lambda: 0.9999)  # Siempre se escapa
+        for left in (1, 0):
+            await self.press("catch", f"{partida.load_player(USER).data['battle']['seen']}.poke")
+            self.assertIsNone(self.error)
+            player = partida.load_player(USER)
+            self.assertIn("se ha escapado", texts(self.card))
+            self.assertEqual(player.count("poke"), left)
+        battle = player.data["battle"]
+        self.assertEqual((battle["turn"], battle["sides"][1][0]["hp"]), (3, battle["sides"][1][0]["maxhp"]))  # Gasta el turno
+        self.assertEqual(battle["choices"].count("p1 pass"), 2)
+        await self.press("catch", f"{battle['seen'] - 1}.master")  # Botón de otro turno
+        self.assertEqual(partida.load_player(USER).count("master"), 1)
+        await self.cog.simulator.close()  # Repetir el combate desde cero con turnos de ball en medio
+        await self.press("move", f"{battle['seen']}.1")
+        self.assertEqual(partida.load_player(USER).data["battle"]["turn"], 4)
+        self.cog.rng = random.Random(1)
+        await self.press("catch", f"{partida.load_player(USER).data['battle']['seen']}.master")
+        self.assertIn("capturado", texts(self.card))
+        player = partida.load_player(USER)
+        self.assertEqual((player.data["battle"], [mon["sp"] for mon in player.team]), (None, [4, 129]))
+        self.assertGreater(player.team[0]["xp"], datos.xp_for_level(5))  # Capturar también da experiencia
+
+    async def test_pending_catch_of_the_old_rules(self):
+        await self.begin(catch=datos.create(25, 5, random.Random(1)))
+        self.assertEqual([mon["sp"] for mon in partida.load_player(USER).team], [4, 25])
 
     @unittest.skipIf(showdown.missing(), "simulador no instalado")
     async def test_gym_and_league(self):
@@ -590,7 +686,7 @@ class CogWithEmojisTests(CogTests):
                 mon.update(status="tox", types=["Fighting", "Electric"], boosts={key: -6 for key in pokemon.BOOST_LABELS})
         battle["log"] = [f"{pokemon_emojis.emoji('estado_tox')} 🔵 **Garchomp** está gravemente envenenado"] * 60
         player.data["battle"]["info"]["title"] = f"{pokemon_emojis.emoji('menu_liga')} Campeón · Liga de Kanto"
-        for menu in ("", "switch", "info", "quit"):
+        for menu in ("", "switch", "info", "catch", "quit"):
             controls(pokemon.battle_card(player, menu, "⚠️ Ahora mismo no puedes hacer eso."))
 
 

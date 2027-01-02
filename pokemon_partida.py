@@ -2,8 +2,11 @@
 Partida del juego de Pokémon: lo que tiene cada jugador, cómo se guarda y las reglas de la aventura y de las builds.
 Sin Discord: las tarjetas y los botones están en pokemon.py, y los combates los resuelve pokemon_showdown.py.
 
-- Explorar gasta una de las exploraciones, que se recuperan con el tiempo. Cada una es un combate: salvaje (si se gana,
-  se puede capturar) o contra un entrenador.
+- Explorar gasta una de las exploraciones, que se recuperan con el tiempo. Cada una es un combate: salvaje o contra un
+  entrenador.
+- A los salvajes se les captura durante el combate, con la fórmula de Escarlata y Púrpura: cuanta menos vida, mejor, y
+  si se les debilita ya no se puede. Cada ball gasta el turno.
+- Nadie sube por encima del nivel del siguiente líder: para seguir hay que ganarle.
 - Cada región tiene ocho líderes y un campeón. Ganar la liga permite viajar a otra región, que sigue subiendo de nivel.
 - Al acabar un combate el equipo se cura solo: lo que cuesta es el tiempo, no la vida.
 - Las builds se hacen con entrenamiento (EVs y naturaleza, que llevan horas) y con objetos de la tienda.
@@ -33,7 +36,6 @@ STARTER_LEVEL = 5
 # hay menos niveles entre uno y otro
 WINS_PER_MEDAL = (13, 22)
 BENCH_SHARE = 0.7         # Parte de la experiencia para los del equipo que no han combatido
-OVERLEVELED_SHARE = 0.15  # Parte para quien ya supera el nivel del siguiente líder
 DEFEAT_SHARE = 0.25       # Parte que se gana aunque se pierda, por lo que se haya debilitado
 TRAINER_CHANCE = 0.25
 FIND_CHANCE = 0.35        # De encontrar algo al ganar explorando
@@ -55,7 +57,7 @@ class Item(NamedTuple):
 ITEMS: Dict[str, Item] = {  # Lo que no se equipa. Los objetos equipables están en datos.ITEMS
     "poke": Item("🔴", "Poké Ball", "Para capturar Pokémon salvajes", 200, ball=1),
     "super": Item("🔵", "Super Ball", "Captura mejor que una Poké Ball", 600, 2, 1.5),
-    "ultra": Item("🟡", "Ultra Ball", "Captura mucho mejor que una Poké Ball", 1200, 5, 2.5),
+    "ultra": Item("🟡", "Ultra Ball", "Captura mucho mejor que una Poké Ball", 1200, 5, 2),
     "master": Item("🟣", "Master Ball", "Nunca falla. Se consigue al ganar una liga", None, ball=math.inf),
     "menta": Item("🌱", "Menta", "Para cambiar la naturaleza de un Pokémon", 6000, 3),
     "capsula": Item("💊", "Cápsula Habilidad", "Cambia entre las habilidades normales de un Pokémon", 10000, 4),
@@ -155,6 +157,15 @@ class Player:
         """Nivel del siguiente rival importante."""
         return datos.goal_level(self.progress["rank"], self.progress["med"])
 
+    @property
+    def level_cap(self) -> int:
+        """Hasta qué nivel pueden subir sus Pokémon: el del siguiente rival de la región en la que más lejos ha llegado."""
+        return max(datos.goal_level(entry["rank"], entry["med"]) for entry in self.data["regions"].values())
+
+    @property
+    def cap_reason(self) -> str:
+        return "El límite sube al viajar a otra región." if self.progress["champ"] else "El límite sube con la siguiente medalla."
+
     # ---------- Equipo ----------
 
     @property
@@ -235,7 +246,7 @@ def new_player(user_id: int, generation: int, species_id: int, rng: random.Rando
     player = Player(user_id, {
         "region": generation, "regions": {str(generation): {"rank": 0, "med": 0, "champ": 0, "gift": 0}},
         "team": [], "next": 1, "dex": {}, "money": 2000, "bag": {"poke": 5}, "explore_full": 0, "gym_at": 0,
-        "battle": None, "catch": None, "wins": 0, "msg": None,
+        "battle": None, "wins": 0, "msg": None,
     })
     player.add(datos.create(species_id, STARTER_LEVEL, rng))
     return player
@@ -275,6 +286,9 @@ def load_player(user_id: int, now: Optional[float] = None) -> Optional[Player]:
             return None
         saved = dict(conn.execute("SELECT id, datos FROM pokemon_criaturas WHERE user_id = ?", (user_id,)).fetchall())
     player = Player(user_id, json.loads(row["datos"]), {key: json.loads(text) for key, text in saved.items()}, saved)
+    pending = player.data.pop("catch", None)
+    if pending:  # Antes se capturaba tras vencerlo: quien lo dejó a medias se lo queda
+        player.add(pending)
     for mon in player.mons.values():
         finish_training(mon, time.time() if now is None else now)
     return player
@@ -395,9 +409,11 @@ class Result:
     evolve: List[int] = field(default_factory=list)  # Pokémon que pueden evolucionar
 
 
-def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, result: Result):
-    fainted = [info["foes"][mon["slot"]] for mon in sides[1] if mon["hp"] <= 0]
-    total = sum(battle_xp(player, foe) for foe in fainted)
+def _share_xp(player: Player, battle: dict, won: bool, result: Result):
+    """Experiencia por los rivales debilitados o capturados."""
+    info, cap = battle["info"], player.level_cap
+    beaten = [info["foes"][mon["slot"]] for mon in battle["sides"][1] if mon["hp"] <= 0 or battle.get("caught")]
+    total = sum(battle_xp(player, foe) for foe in beaten)
     if info["kind"] == "trainer":  # Varios rivales flojos valen como un combate y medio
         total = int(total * 1.5 / len(info["foes"]))
     elif info["kind"] in ("gym", "champion"):
@@ -407,14 +423,15 @@ def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, re
     if not total:
         return
     result.lines.append(f"{emoji('menu_experiencia')} Tu equipo gana experiencia (+{total:,})".replace(",", "."))
+    capped = []
     for mon_id in info["ids"]:
         mon = player.mons.get(mon_id)
         if mon is None:
             continue
         share = 1.0 if mon_id in info["used"] else BENCH_SHARE
-        if mon["lv"] >= player.goal + 1:
-            share *= OVERLEVELED_SHARE
-        levels, learned, pending = datos.gain_xp(mon, int(total * share))
+        levels, learned, pending = datos.gain_xp(mon, int(total * share), cap)
+        if cap <= mon["lv"] < datos.MAX_LEVEL:
+            capped.append(datos.name(mon))
         if not levels:
             continue
         line = f"⬆️ {datos.mon_icon(mon['sp'])}**{datos.name(mon)}** sube al nivel **{mon['lv']}**"
@@ -426,6 +443,8 @@ def _share_xp(player: Player, info: dict, sides: List[List[dict]], won: bool, re
         if datos.evolutions(mon):
             result.evolve.append(mon_id)
             result.lines.append(f"{emoji('menu_evolucionar')} ¡**{datos.name(mon)}** puede evolucionar!")
+    if capped:
+        result.lines.append(f"-# 🔒 En el límite de nivel ({cap}): {', '.join(capped)}")
 
 
 def _find_something(player: Player, rng: random.Random, result: Result):
@@ -452,7 +471,7 @@ def finish_battle(player: Player, rng: random.Random) -> Result:
     info, won = battle["info"], battle["winner"] == 0
     player.data["battle"] = None
     result = Result(won, [])
-    _share_xp(player, info, battle["sides"], won, result)
+    _share_xp(player, battle, won, result)
     level = max(foe["lv"] for foe in info["foes"])
     if not won:
         return result
@@ -461,7 +480,8 @@ def finish_battle(player: Player, rng: random.Random) -> Result:
     progress, region = player.progress, REGIONS[player.region]
     if info["kind"] == "wild":
         _earn(player, 100 + 15 * level, result)
-        player.data["catch"] = info["foes"][0]
+        if battle.get("caught"):
+            _keep(player, info["foes"][0], result)
     elif info["kind"] == "trainer":
         _earn(player, 300 + 50 * level, result)
     elif info["kind"] == "gym":
@@ -490,32 +510,75 @@ def finish_battle(player: Player, rng: random.Random) -> Result:
     return result
 
 
-def catch_chance(mon: dict, ball: str) -> float:
-    """Probabilidad de capturar a un salvaje ya vencido, según su especie y la ball."""
-    return min(1.0, math.sqrt(2 * SPECIES[mon["sp"]]["r"] * ITEMS[ball].ball / 255))
+CATCH_STATUS = {"slp": 2.5, "frz": 2.5, "par": 1.5, "brn": 1.5, "psn": 1.5, "tox": 1.5}
+CRITICAL = ((600, 2.5), (450, 2), (300, 1.5), (150, 1), (30, 0.5))  # Más de tantas especies capturadas -> modificador
 
 
-def throw_ball(player: Player, ball: str, rng: random.Random) -> Result:
-    """El único intento de captura tras vencer a un salvaje."""
-    mon = player.data["catch"]
-    if mon is None:
-        raise GameError("Ya no hay ningún Pokémon que capturar.")
-    chance = catch_chance(mon, ball)
+def catch_rate(foe: dict, state: dict, ball: str) -> float:
+    """
+    Ratio de captura de Escarlata y Púrpura, de 0 a 255 o más (https://www.dragonflycave.com/mechanics/gen-ix-capturing).
+    `state` es cómo está en el combate. Falta lo que aquí no existe: bocadillos, pillarlo por la espalda y la
+    penalización por medallas, que nunca se daría con los niveles de los salvajes.
+    """
+    health = (3 * state["maxhp"] - 2 * state["hp"]) / (3 * state["maxhp"])
+    low_level = max(1.0, (36 - 2 * foe["lv"]) / 10)
+    return health * SPECIES[foe["sp"]]["r"] * ITEMS[ball].ball * low_level * CATCH_STATUS.get(state["status"], 1)
+
+
+def _hold_chance(rate: float) -> float:
+    """Probabilidad de que la ball aguante cada intento de escapar: cuatro, o uno si la captura es crítica."""
+    return 1.0 if rate >= 255 else int(65536 / (255 / rate) ** (3 / 16)) / 65536
+
+
+def _critical_chance(player: Player, rate: float) -> float:
+    caught = sum(1 for value in player.data["dex"].values() if value == 2)
+    return int(min(255.0, rate) * next((value for over, value in CRITICAL if caught > over), 0) / 6) / 256
+
+
+def catch_chance(player: Player, foe: dict, state: dict, ball: str) -> float:
+    """Probabilidad total de capturarlo ahora mismo con esa ball."""
+    rate = catch_rate(foe, state, ball)
+    hold, critical = _hold_chance(rate), _critical_chance(player, rate)
+    return critical * hold + (1 - critical) * hold ** 4
+
+
+def can_throw(battle: dict) -> bool:
+    """¿Puede lanzar una ball? Solo a los salvajes, y no a mitad de un ataque de varios turnos."""
+    active = ((battle["request"] or {}).get("active") or [None])[0]
+    if battle["info"]["kind"] != "wild" or not active:
+        return False
+    return not (active.get("trapped") and "pp" not in active["moves"][0])
+
+
+def throw_ball(player: Player, ball: str, rng: random.Random) -> Tuple[bool, str]:
+    """Lanza una ball al salvaje del combate: (capturado, lo que ha pasado). Si falla, quien llama gasta el turno."""
+    battle = player.data["battle"]
+    if ball not in BALLS or not can_throw(battle):
+        raise GameError("Ahora mismo no puedes lanzar una ball.")
     player.take(ball)
-    player.data["catch"] = None
-    name = datos.name(mon)
-    if rng.random() >= chance:
-        return Result(False, [f"💨 ¡**{name}** se ha escapado!"])
-    new = not player.has_caught(mon["sp"])
+    foe, state = battle["info"]["foes"][0], battle["sides"][1][0]
+    rate = catch_rate(foe, state, ball)
+    hold, critical = _hold_chance(rate), rng.random() < _critical_chance(player, rate)
+    tries = 1 if critical else 4
+    held = next((count for count in range(tries) if rng.random() >= hold), tries)
+    text = f"{item_emoji(ball)} Lanzas: **{ITEMS[ball].name}**"
+    if held < tries:
+        shakes = "" if critical or not held else f" · se agita {held} {'vez' if held == 1 else 'veces'}"
+        return False, f"{text}{shakes} · ¡se ha escapado!"
+    battle.update(caught=True, ended=True, winner=0)
+    return True, text + (" · ¡captura crítica!" if critical else "")
+
+
+def _keep(player: Player, mon: dict, result: Result):
+    """El salvaje capturado pasa a ser suyo."""
+    name, new = datos.name(mon), not player.has_caught(mon["sp"])
     in_team = player.add(mon)
-    result = Result(True, [f"🎉 ¡Has capturado a **{name}** (nivel {mon['lv']})!",
-                           "➕ Se une a tu equipo." if in_team else f"{emoji('menu_pc')} Va al PC, porque tu equipo está completo."])
+    result.lines.insert(0, "➕ Se une a tu equipo." if in_team else f"{emoji('menu_pc')} Va al PC, porque tu equipo está completo.")
     if new:
-        result.lines.append(f"{emoji('menu_pokedex')} Nuevo en la Pokédex.")
+        result.lines.insert(1, f"{emoji('menu_pokedex')} Nuevo en la Pokédex.")
     if mon["sh"] or SPECIES[mon["sp"]]["l"]:
         kind = "legendario variocolor" if mon["sh"] and SPECIES[mon["sp"]]["l"] else "variocolor" if mon["sh"] else "legendario"
         result.news.append(f"{'✨' if mon['sh'] else '🌠'} ¡{{}} ha capturado a {datos.mon_icon(mon['sp'])}**{name}**, un Pokémon {kind}!")
-    return result
 
 
 def travel(player: Player, generation: int):
@@ -678,6 +741,8 @@ def max_iv(player: Player, mon: dict, index: int):
 def eat_candy(player: Player, mon: dict) -> Result:
     if mon["lv"] >= datos.MAX_LEVEL:
         raise GameError("Ya está al nivel máximo.")
+    if mon["lv"] >= player.level_cap:
+        raise GameError(f"Está en el límite de nivel ({player.level_cap}). {player.cap_reason}")
     player.take("caramelo")
     _, learned, pending = datos.gain_xp(mon, datos.xp_for_level(mon["lv"] + 1) - mon["xp"])
     lines = [f"⬆️ Sube al nivel **{mon['lv']}**."]
