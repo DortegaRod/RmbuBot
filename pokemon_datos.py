@@ -4,7 +4,7 @@ No sabe nada de Discord ni de la base de datos. Los datos se generan con generar
 
 Un Pokémon es un diccionario (así se guarda tal cual en JSON):
     sp especie · lv nivel · xp experiencia · ge género (M, F o N) · sh variocolor · mv movimientos
-    na naturaleza · iv genes (0-31) y ev esfuerzo (0-252) de cada característica · ab habilidad · it objeto equipado
+    na naturaleza · iv IVs (0-31) y ev EVs (0-252) de cada característica · ab habilidad · it objeto equipado
     mt movimientos aprendidos con MT · tr entrenamiento en marcha (None = ninguno) · id el suyo, si está capturado
 Las características van siempre en este orden: vida, ataque, defensa, ataque especial, defensa especial, velocidad.
 """
@@ -353,7 +353,7 @@ def xp_for_level(level: int) -> int:
 
 def create(species_id: int, level: int, rng: random.Random, *, iv: Optional[int] = None,
            shiny: Optional[bool] = None) -> dict:
-    """Un Pokémon nuevo. Sin `iv`, los genes son al azar."""
+    """Un Pokémon nuevo. Sin `iv`, los IVs son al azar."""
     species = SPECIES[species_id]
     level = max(1, min(MAX_LEVEL, level))
     female = species["h"]  # Octavos de probabilidad de ser hembra; -1 = sin género
@@ -368,7 +368,7 @@ def create(species_id: int, level: int, rng: random.Random, *, iv: Optional[int]
 
 
 def stat(mon: dict, index: int) -> int:
-    """Una característica con todo: nivel, genes, esfuerzo y naturaleza."""
+    """Una característica con todo: nivel, IVs, EVs y naturaleza."""
     base = SPECIES[mon["sp"]]["s"][index]
     if index == 0 and base == 1:  # Shedinja
         return 1
@@ -510,7 +510,7 @@ def grown(species_id: int, level: int) -> int:
 
 
 def _train(mon: dict, strength: float):
-    """Prepara a un rival como lo haría un jugador: esfuerzo y naturaleza para lo que mejor se le da."""
+    """Prepara a un rival como lo haría un jugador: EVs y naturaleza para lo que mejor se le da."""
     base = SPECIES[mon["sp"]]["s"]
     physical = base[1] >= base[3]
     main = 1 if physical else 3

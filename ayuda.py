@@ -74,7 +74,7 @@ def _pokemon() -> str:
         "-# Tu partida es un mensaje que se va actualizando. Lo ve todo el mundo, pero solo lo manejas tú.\n"
         "-# 🧭 Recuperas una exploración cada 3 horas (se acumulan 2). Entre dos líderes, 12 horas.\n"
         "-# ⚔️ Los combates son como los online: sin objetos de mochila. A los salvajes se les captura al vencerlos.\n"
-        "-# 🏋️ En la ficha de cada Pokémon eliges movimientos, MT, objeto, esfuerzo, naturaleza, habilidad y genes."
+        "-# 🏋️ En la ficha de cada Pokémon eliges movimientos, MT, objeto, EVs, naturaleza, habilidad e IVs."
     )
 
 

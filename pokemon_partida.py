@@ -6,7 +6,7 @@ Sin Discord: las tarjetas y los botones están en pokemon.py, y los combates los
   se puede capturar) o contra un entrenador.
 - Cada región tiene ocho líderes y un campeón. Ganar la liga permite viajar a otra región, que sigue subiendo de nivel.
 - Al acabar un combate el equipo se cura solo: lo que cuesta es el tiempo, no la vida.
-- Las builds se hacen con entrenamiento (esfuerzo y naturaleza, que llevan horas) y con objetos de la tienda.
+- Las builds se hacen con entrenamiento (EVs y naturaleza, que llevan horas) y con objetos de la tienda.
 """
 
 import json
@@ -25,7 +25,7 @@ HOUR = 3600
 EXPLORE_COOLDOWN = 3 * HOUR
 EXPLORE_MAX = 2           # Exploraciones que se pueden acumular
 GYM_COOLDOWN = 12 * HOUR  # Entre dos intentos de gimnasio o de liga
-TRAINING_TIME = 4 * HOUR  # De esfuerzo o de naturaleza: mientras, no puede combatir
+TRAINING_TIME = 4 * HOUR  # De EVs o de naturaleza: mientras, no puede combatir
 EV_PER_SESSION = 128
 
 STARTER_LEVEL = 5
@@ -59,7 +59,7 @@ ITEMS: Dict[str, Item] = {  # Lo que no se equipa. Los objetos equipables están
     "master": Item("🟣", "Master Ball", "Nunca falla. Se consigue al ganar una liga", None, ball=math.inf),
     "menta": Item("🌱", "Menta", "Para cambiar la naturaleza de un Pokémon", 6000, 3),
     "capsula": Item("💊", "Cápsula Habilidad", "Cambia entre las habilidades normales de un Pokémon", 10000, 4),
-    "chapa": Item("🏵️", "Chapa Plateada", "Deja al máximo los genes de una característica", 15000, 6),
+    "chapa": Item("🏵️", "Chapa Plateada", "Sube a 31 el IV de una característica", 15000, 6),
     "parche": Item("🩹", "Parche Habilidad", "Da a un Pokémon su habilidad oculta", 40000, 8),
     "caramelo": Item("🍬", "Caramelo Raro", "Sube un nivel. Se encuentra explorando", None),
 }
@@ -625,9 +625,9 @@ def _start_training(player: Player, mon: dict, now: float, kind: str, value):
 
 def train_ev(player: Player, mon: dict, index: int, now: float):
     if mon["ev"][index] >= datos.MAX_EV:
-        raise GameError(f"Ya tiene el esfuerzo al máximo en {datos.STAT_NAMES[index]}.")
+        raise GameError(f"Ya tiene los EVs al máximo en {datos.STAT_NAMES[index]}.")
     if sum(mon["ev"]) >= datos.MAX_EV_TOTAL:
-        raise GameError(f"Ya ha repartido sus {datos.MAX_EV_TOTAL} puntos de esfuerzo. Reinícialos para cambiarlos.")
+        raise GameError(f"Ya ha repartido sus {datos.MAX_EV_TOTAL} EVs. Bórralos para cambiarlos.")
     _start_training(player, mon, now, "ev", index)
 
 
@@ -670,7 +670,7 @@ def set_ability(player: Player, mon: dict, ability_id: str):
 
 def max_iv(player: Player, mon: dict, index: int):
     if mon["iv"][index] >= 31:
-        raise GameError(f"Sus genes de {datos.STAT_NAMES[index]} ya son perfectos.")
+        raise GameError(f"Su IV de {datos.STAT_NAMES[index]} ya es 31, el máximo.")
     player.take("chapa")
     mon["iv"][index] = 31
 
