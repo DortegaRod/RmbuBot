@@ -397,7 +397,7 @@ def stats_card(member: discord.abc.User, stats: Stats) -> tarjetas.Card:
     card.section(f"## 📊 {escape_markdown(member.display_name)}\n"
                  f"**{stats.played}** jugadas · **{win_rate}** de aciertos\n"
                  f"🔥 Racha de **{stats.current_streak}** · la mejor, **{stats.best_streak}**",
-                 member.display_avatar.url, f"Avatar de {member.display_name}")
+                 member.display_avatar.url)
     card.separator()
     peak = max(stats.distribution.values(), default=0)
     bars = []

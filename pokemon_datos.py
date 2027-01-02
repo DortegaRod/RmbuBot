@@ -20,7 +20,9 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 DATA_FILE = Path(__file__).parent / "datos" / "pokemon.json"
-ARTWORK = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/"
+SPRITES = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/"
+# Los que no tienen sprite animado: se usa su dibujo
+NOT_ANIMATED = frozenset((*range(990, 996), 1006, 1008, 1010, 1017, *range(1022, 1026)))
 
 MAX_LEVEL = 100
 MAX_MOVES = 4
@@ -31,6 +33,8 @@ MAX_EV, MAX_EV_TOTAL = 252, 510
 TYPES = ("Normal", "Lucha", "Volador", "Veneno", "Tierra", "Roca", "Bicho", "Fantasma", "Acero", "Fuego", "Agua",
          "Planta", "Eléctrico", "Psíquico", "Hielo", "Dragón", "Siniestro", "Hada")
 TYPE_EMOJIS = ("⚪", "🥊", "🕊️", "☠️", "⛰️", "🪨", "🐛", "👻", "⚙️", "🔥", "💧", "🌿", "⚡", "🔮", "❄️", "🐉", "🌙", "🧚")
+TYPE_COLOURS = (0x9FA19F, 0xFF8000, 0x81B9EF, 0x9141CB, 0x915121, 0xAFA981, 0x91A119, 0x704170, 0x60A1B8, 0xE62829,
+                0x2980EF, 0x3FA129, 0xFAC000, 0xEF4179, 0x3DCEF3, 0x5060E1, 0x624D4E, 0xEF70EF)
 (NORMAL, LUCHA, VOLADOR, VENENO, TIERRA, ROCA, BICHO, FANTASMA, ACERO, FUEGO, AGUA, PLANTA, ELECTRICO, PSIQUICO,
  HIELO, DRAGON, SINIESTRO, HADA) = range(1, 19)
 
@@ -245,7 +249,15 @@ GOOD_STATUS = ("spore", "sleeppowder", "willowisp", "thunderwave", "toxic", "swo
 
 
 def artwork(species_id: int, shiny: bool = False) -> str:
-    return f"{ARTWORK}{'shiny/' if shiny else ''}{species_id}.png"
+    """Su dibujo oficial."""
+    return f"{SPRITES}official-artwork/{'shiny/' if shiny else ''}{species_id}.png"
+
+
+def sprite(species_id: int, shiny: bool = False, back: bool = False) -> str:
+    """Su sprite animado, de frente o de espaldas, como en los combates de Showdown."""
+    if species_id in NOT_ANIMATED:
+        return artwork(species_id, shiny)
+    return f"{SPRITES}showdown/{'back/' if back else ''}{'shiny/' if shiny else ''}{species_id}.gif"
 
 
 def name(mon: dict) -> str:

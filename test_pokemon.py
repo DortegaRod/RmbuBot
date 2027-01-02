@@ -41,8 +41,11 @@ def controls(card) -> list:
                 assert 1 <= len(item["components"]) <= 5
             if item["type"] in (2, 3):
                 assert len(item["custom_id"]) <= 100
+                assert len(item.get("label") or "") <= pokemon.MAX_LABEL
                 ids.append(item["custom_id"])
                 found.append(item)
+            if item["type"] == 11:
+                assert not item.get("description"), "con descripción, Discord pone la etiqueta ALT"
             if item["type"] == 3:
                 values = [o["value"] for o in item["options"]]
                 assert 1 <= len(values) <= 25 and len(set(values)) == len(values), values
@@ -55,6 +58,7 @@ def controls(card) -> list:
     assert count <= 40, f"{count} componentes"
     assert size <= 4000, f"{size} caracteres"
     assert len(set(ids)) == len(ids), ids
+    assert sum(item.get("style") == 1 for item in found) <= 1, "más de un botón azul"
     return found
 
 
@@ -269,9 +273,9 @@ class NarratorTests(unittest.TestCase):
             "|-damage|p2a: Onix|26/130", "|move|p2a: Onix|Stealth Rock|p1a: Garchomp", "|-sidestart|p1: p1|move: Stealth Rock",
             "|-heal|p1a: Garchomp|112/200|[from] item: Leftovers", "|-status|p2a: Onix|brn", "|faint|p2a: Onix", "|upkeep"], before)
         self.assertEqual(story, [
-            "🔵 **Garchomp** usa **Terremoto** · ¡es muy eficaz! · ¡golpe crítico! · **−80 %**",
+            "🔵 **Garchomp** usa **Terremoto** · ¡es muy eficaz! · ¡golpe crítico! · **−80\u00a0%**",
             "🔴 **Onix** usa **Trampa Rocas**", "🌐 Empieza **Trampa Rocas** en el lado 🔵",
-            "-# 🔵 **Garchomp** +6 % (Restos)", "🔥 🔴 **Onix** se ha quemado", "💀 🔴 **Onix** se ha debilitado"])
+            "-# 🔵 **Garchomp** +6\u00a0% (Restos)", "🔥 🔴 **Onix** se ha quemado", "💀 🔴 **Onix** se ha debilitado"])
 
 
 class CogTests(unittest.IsolatedAsyncioTestCase):
@@ -346,9 +350,38 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
             for page in range(3):
                 await self.press("shop", f"{group}.{page}")
         for mon_id in list(player.mons)[:12]:
-            for action in ("mon", "moves", "tm", "item", "train", "genes", "release", "join"):
+            for action in ("moves", "tm", "item", "train", "genes"):
+                await self.press("prep", mon_id, [action])
+                self.assertIsNone(self.error, action)
+            for action in ("mon", "release", "join"):
                 await self.press(action, mon_id)
                 self.assertIsNone(self.error, action)
+
+    async def test_problems_are_explained_in_place(self):
+        """Lo que no se puede hacer se cuenta en la misma tarjeta, y no cambia nada."""
+        await self.begin(money=0, explore_full=9e9, gym_at=9e9)
+        for action, arg, values, text in (
+                ("explore", "", ["bosque"], "descansando"), ("gym", "", [], "volver a intentarlo"),
+                ("buy", "general.0", ["poke.1"], "No te llega"), ("evpick", 1, ["1"], "Es el único"),
+                ("ivpick", 1, ["0"], "No te queda"), ("teach", "1." + datos.teachable(partida.load_player(USER).mons[1])[0], [], "No te llega")):
+            before = partida.load_player(USER).data
+            await self.press(action, arg, values)
+            self.assertIsNone(self.error, action)
+            self.assertIn(text, texts(self.card), action)
+            self.assertEqual(partida.load_player(USER).data, before)
+
+    async def test_button_next_to_text_reaches_discord(self):
+        """discord.py tiene que encontrar también el botón que va al lado de un texto."""
+        await self.begin()
+        view = discord.ui.LayoutView(timeout=None)
+        for item in list(self.card.children):
+            view.add_item(item)
+        button = next(item for item in view.walk_children() if getattr(item, "custom_id", "").endswith(":gym:"))
+        section = next(item for item in view.walk_children() if isinstance(item, discord.ui.Section)
+                       and getattr(item.accessory, "custom_id", None) == button.custom_id)
+        replacement = pokemon.GameButton(USER, "gym")
+        section._swap_item(button, replacement, button.custom_id)
+        self.assertIs(section.accessory, replacement)
 
     async def test_full_dex_fits(self):
         await self.begin(dex={str(key): 2 for key in datos.SPECIES})
@@ -415,6 +448,8 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
             partida.save_player(player)
         battle = partida.load_player(USER).data["battle"]
         self.assertEqual(battle["turn"], 1)
+        await self.press("infomenu")
+        self.assertIn("pot.", texts(self.card))
         await self.press("shop", "general")  # En pleno combate no se va a ningún sitio
         self.assertIn("salvaje", texts(self.card))
         await self.press("move", "0.1")  # Botón de otro momento: no gasta turno
@@ -454,7 +489,7 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
         partida.save_player(player)
         await self.press("gym")
         await self.fight()
-        self.assertIn("perdido", texts(self.card))
+        self.assertIn("Derrota", texts(self.card))
         player = partida.load_player(USER)
         self.assertEqual(player.progress["med"], 5)
         player.data["gym_at"] = 0

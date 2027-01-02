@@ -459,7 +459,7 @@ class NivelesCog(commands.Cog):
         else:
             card = tarjetas.Card(member.colour if member.colour.value else tarjetas.LEVELS)
             heading = f"## 🎉 ¡Nivel {level}!\n{member.mention} sube del {old_level} al {level}"
-        card.section(heading, member.display_avatar.url, f"Avatar de {member.display_name}")
+        card.section(heading, member.display_avatar.url)
         card.text(level_progress(xp))
         card.separator()
         rank = f"🏅 Puesto #{index + 1} de {len(people)} · " if index is not None else ""

@@ -100,7 +100,7 @@ class PerfilCog(commands.Cog):
         if joined:
             since = int(min(joined).timestamp())
             identity.append(f"-# 📅 En **{escape_markdown(guild.name)}** desde el <t:{since}:D>")
-        card.section("\n".join(identity), member.display_avatar.url, f"Avatar de {member.display_name}")
+        card.section("\n".join(identity), member.display_avatar.url)
 
         levels = self.levels(guild.id)
         if levels is not None:

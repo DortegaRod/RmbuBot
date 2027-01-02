@@ -281,7 +281,7 @@ def build_card(player: MusicPlayer, song: Song) -> tarjetas.Card:
     """Tarjeta «Sonando ahora» con los botones; se publica al empezar cada canción."""
     card = tarjetas.Card(tarjetas.RADIO if song.is_radio else tarjetas.MUSIC)
     details = " · ".join(filter(None, [_length(song), _requested_by(song)]))
-    card.section(f"### {_headline(player, song)}\n{_title_line(song)}\n{details}", song.thumbnail, song.title[:200])
+    card.section(f"### {_headline(player, song)}\n{_title_line(song)}\n{details}", song.thumbnail)
     card.separator()
     card.note("\n".join(filter(None, [_status(player, song), _last_action.get(player.guild.id)])))
     paused = _paused(player)
@@ -302,7 +302,7 @@ def build_log_card(song: Song, waiting: bool = False) -> tarjetas.Card:
     head = "📻 Sonó" if song.is_radio else "🎶 Sonó"
     if waiting:
         head = "⏳ En espera"
-    card.section(f"### {head}\n{_title_line(song)}\n{details}", song.thumbnail, song.title[:200])
+    card.section(f"### {head}\n{_title_line(song)}\n{details}", song.thumbnail)
     return card
 
 
@@ -310,7 +310,7 @@ def build_current_card(player: MusicPlayer, song: Song, live_title: Optional[str
     """/current: barra de progreso en canciones; en radios, la canción que están emitiendo."""
     card = tarjetas.Card(tarjetas.RADIO if song.is_radio else tarjetas.MUSIC)
     lines = [f"### {_headline(player, song)}", _title_line(song), _requested_by(song)]
-    card.section("\n".join(filter(None, lines)), song.thumbnail, song.title[:200])
+    card.section("\n".join(filter(None, lines)), song.thumbnail)
     if song.is_radio or not song.duration:
         live = "🔴 **En directo**"
         if live_title:
@@ -346,7 +346,7 @@ def queued_card(player: MusicPlayer, song: Song, position: int) -> tarjetas.Card
     wait = _seconds_until(player, position)
     if wait is not None:
         details += f" · sonará <t:{int(time.time() + wait)}:R>"  # Discord lo muestra como «dentro de 5 minutos»
-    card.section(f"### 📝 En cola · posición {position}\n{_title_line(song)}\n{details}", song.thumbnail, song.title[:200])
+    card.section(f"### 📝 En cola · posición {position}\n{_title_line(song)}\n{details}", song.thumbnail)
     requested = _requested_by(song)
     if requested:
         card.note(requested)

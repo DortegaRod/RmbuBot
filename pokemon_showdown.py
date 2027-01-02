@@ -226,7 +226,7 @@ def narrate(lines: List[str], sides: Optional[List[List[dict]]] = None) -> List[
             now = _percent(args[1])
             change = round(now - health.get(key(first), 100.0))
             health[key(first)] = now
-            amount = f"{'+' if change >= 0 else '−'}{abs(change) or '<1'} %"
+            amount = f"{'+' if change >= 0 else '−'}{abs(change) or '<1'}\u00a0%"
             if event == "-damage" and not source:
                 note(f"**{amount}**" if attack is not None else f"{who(first)} {amount}")
             elif "silent" not in extra:

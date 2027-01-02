@@ -202,7 +202,7 @@ class Player:
 
     def pay(self, amount: int):
         if self.data["money"] < amount:
-            raise GameError(f"No te llega: cuesta **{amount:,} ₽** y tienes **{self.data['money']:,} ₽**.".replace(",", "."))
+            raise GameError(f"No te llega: cuesta **{amount:,}\u00a0₽** y tienes **{self.data['money']:,}\u00a0₽**.".replace(",", "."))
         self.data["money"] -= amount
 
     # ---------- Esperas ----------
@@ -329,11 +329,11 @@ def explore(player: Player, zone: str, now: float, rng: random.Random) -> Encoun
     if rng.random() < TRAINER_CHANCE:
         count = 1 if player.badges < 2 else 2 if player.badges < 6 else 3
         foes = datos.trainer_team(player.region, place.types, high, count, rng)
-        info.update(kind="trainer", title=f"{place.emoji} Un entrenador te reta en: {place.name}")
+        info.update(kind="trainer", title=f"{place.emoji} Entrenador · {place.name}")
     else:
         level = rng.randint(low, high)
         foes = [datos.create(datos.random_species(player.region, place.types, level, rng), level, rng)]
-        info.update(kind="wild", title=f"{place.emoji} {datos.name(foes[0])} salvaje en: {place.name}",
+        info.update(kind="wild", title=f"{place.emoji} {datos.name(foes[0])} salvaje",
                     known=player.has_caught(foes[0]["sp"]))
     for foe in foes:
         player.see(foe["sp"])
@@ -433,7 +433,7 @@ def _find_something(player: Player, rng: random.Random, result: Result):
 
 def _earn(player: Player, amount: int, result: Result):
     player.data["money"] += amount
-    result.lines.append(f"💰 Ganas **{amount:,} ₽**".replace(",", "."))
+    result.lines.append(f"💰 Ganas **{amount:,}\u00a0₽**".replace(",", "."))
 
 
 def finish_battle(player: Player, rng: random.Random) -> Result:

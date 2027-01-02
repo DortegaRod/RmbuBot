@@ -124,12 +124,19 @@ class Card(ui.LayoutView):
         """Texto pequeño y gris, para detalles y pies de tarjeta."""
         return self.text("\n".join(f"-# {line}" for line in content.splitlines() if line.strip()))
 
-    def section(self, content: str, thumbnail: Optional[str] = None, description: Optional[str] = None) -> "Card":
-        """Texto con una imagen pequeña a la derecha (carátula, avatar). Sin imagen, solo el texto."""
+    def section(self, content: str, thumbnail: Optional[str] = None) -> "Card":
+        """
+        Texto con una imagen pequeña a la derecha (carátula, avatar). Sin imagen, solo el texto.
+        La imagen va sin descripción a propósito: con ella, Discord le pone encima la etiqueta «ALT».
+        """
         if not thumbnail:
             return self.text(content)
-        self.box.add_item(ui.Section(ui.TextDisplay(content),
-                                     accessory=ui.Thumbnail(thumbnail, description=description)))
+        self.box.add_item(ui.Section(ui.TextDisplay(content), accessory=ui.Thumbnail(thumbnail)))
+        return self
+
+    def action(self, content: str, button: ui.Item) -> "Card":
+        """Texto con su botón al lado, para que se vea a qué se refiere."""
+        self.box.add_item(ui.Section(ui.TextDisplay(content), accessory=button))
         return self
 
     def separator(self, *, visible: bool = True, large: bool = False) -> "Card":

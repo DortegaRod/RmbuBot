@@ -339,7 +339,7 @@ def reveal_card(game: Game, current: Round) -> tarjetas.Card:
     lines.append(f"{title_emoji} {title_word.capitalize()}: {title}"
                  + (f" · {artist_emoji} {artist_word.capitalize()}: "
                     f"{f'<@{current.artist_by}>' if current.artist_by else 'nadie'}" if track.artists else ""))
-    card.section("\n".join(lines), track.cover, track.title[:200])
+    card.section("\n".join(lines), track.cover)
     if game.scores:
         card.note("Marcador: " + "  ".join(_ranked(game.standings()[:SCOREBOARD_SIZE])))
     if track.link:
